@@ -1,5 +1,5 @@
 import { EVENTS, FIRST_PLAYER_MODES, QUEEN_VARIANTS, ROOM_LIMITS, TURN_TIME_LIMIT_OPTIONS } from '../shared/constants';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createInviteText, createInviteUrl } from '../inviteUtils.js';
 import { shareText } from '../shareUtils.js';
 
@@ -100,21 +100,14 @@ function Lobby({ socket, room, socketId, serverUrl, onLeaveRoom }) {
     'lobby-table-stage',
     hasEnoughPlayers ? 'lobby-table-readying' : 'lobby-table-waiting'
   ].join(' ');
-  const inviteUrl = useMemo(() => {
-    return createInviteUrl({
-      appUrl: window.location.href,
-      serverUrl,
-      roomId: room.id,
-      roomName: room.name
-    });
-  }, [room.id, room.name, serverUrl]);
-  const inviteText = useMemo(() => {
-    return createInviteText({
-      appUrl: window.location.href,
-      serverUrl,
-      roomId: room.id,
-      roomName: room.name
-    });
+  const { inviteUrl, inviteText } = useMemo(() => {
+    const invite = { appUrl: window.location.href, serverUrl, roomId: room.id, roomName: room.name };
+    try {
+      return { inviteUrl: createInviteUrl(invite), inviteText: createInviteText(invite) };
+    } catch {
+      // Adres lokalny nie nadaje się do zaproszenia; lobby i kod pokoju działają dalej.
+      return { inviteUrl: '', inviteText: `Makao - kod stołu: ${room.id}` };
+    }
   }, [room.id, room.name, serverUrl]);
 
   const toggleReady = () => {
@@ -207,6 +200,15 @@ function Lobby({ socket, room, socketId, serverUrl, onLeaveRoom }) {
     });
   };
 
+  useEffect(() => {
+    if (!showLobbySettings) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setShowLobbySettings(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [showLobbySettings]);
+
   const transferHost = (targetPlayerId) => {
     socket.emit(EVENTS.TRANSFER_HOST, { targetPlayerId });
   };
@@ -256,7 +258,8 @@ function Lobby({ socket, room, socketId, serverUrl, onLeaveRoom }) {
           <button 
             className="btn btn-secondary" 
             onClick={() => copyText(inviteUrl, 'Link skopiowany')}
-            title="Skopiuj link zaproszenia do schowka"
+            disabled={!inviteUrl}
+            title={inviteUrl ? 'Skopiuj link zaproszenia do schowka' : 'Adres lokalny: podaj znajomym kod pokoju'}
           >
             Link
           </button>
@@ -308,7 +311,7 @@ function Lobby({ socket, room, socketId, serverUrl, onLeaveRoom }) {
                   <span className={p.isReady ? 'status-ready' : 'status-waiting'}>
                     {p.isReady ? 'Gotowy' : 'Czeka'}
                   </span>
-                  <small className="lobby-seat-wins">W: {getPlayerWins(p.id)}</small>
+                  {getPlayerWins(p.id) > 0 && <small className="lobby-seat-wins">W: {getPlayerWins(p.id)}</small>}
                 </span>
               </div>
               {isHost && p.id !== socketId && (

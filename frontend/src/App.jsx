@@ -1,3 +1,4 @@
+import { normalizeServerAddress } from './inviteUtils.js';
 import { migrateSavedServer } from './serverMigration.js';
 import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
 import { io } from 'socket.io-client';
@@ -103,19 +104,7 @@ function compactOverlayToastMessage(message) {
 }
 
 function normalizeServerUrl(value) {
-  const trimmed = value.trim().replace(/\/+$/, '');
-  if (!trimmed) return bundledServerUrl;
-  const hasProtocol = /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed);
-  const hostPart = trimmed.split('/')[0].split(':')[0];
-  const defaultProtocol = /^(localhost|\d{1,3}(?:\.\d{1,3}){3})$/i.test(hostPart) ? 'http' : 'https';
-  const candidate = hasProtocol ? trimmed : `${defaultProtocol}://${trimmed}`;
-
-  try {
-    const url = new URL(candidate);
-    return url.origin;
-  } catch {
-    return candidate;
-  }
+  return normalizeServerAddress(value) || bundledServerUrl;
 }
 
 function getInitialServerUrl() {
@@ -926,6 +915,18 @@ function App() {
         title: 'Błąd ruchu',
         message: getHumanMoveErrorMessage(error.message)
       });
+    });
+
+    activeSocket.on(EVENTS.NOTIFICATION, (notice) => {
+      if (notice?.code !== 'REMOVED_FROM_ROOM' || !notice.roomId) return;
+      if (window.localStorage.getItem(roomStorageKey) === notice.roomId) {
+        window.localStorage.removeItem(roomStorageKey);
+      }
+      clearResumeToken(serverUrl, notice.roomId, clientId);
+      clearPendingGameActionsForSession(notice.roomId, clientId);
+      setRoom(null);
+      setGameState(null);
+      setSessionNotice(notice.message || 'Host usunął Cię z tego stołu.');
     });
 
     return () => {

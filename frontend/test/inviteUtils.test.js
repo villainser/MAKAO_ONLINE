@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createInviteText, createInviteUrl, parseInviteText } from '../src/inviteUtils.js';
+import { createInviteText, createInviteUrl, inviteNeedsServerChange, parseInviteText } from '../src/inviteUtils.js';
 
 const TEST_SERVER_URL = 'https://game.example';
 
@@ -85,4 +85,16 @@ test('plain room code is accepted as a minimal invitation', () => {
 });
 test('invite follows a different deployment domain without a source change', () => {
   assert.equal(new URL(createInviteUrl({appUrl: 'https://another.example/app', roomId: 'ABC123'})).origin, 'https://another.example');
+});
+
+test('zaproszenie na inny serwer wymaga zgody, a na bieżący nie', () => {
+  const invite = parseInviteText('https://makao.example/?room=ABC234&server=https%3A%2F%2Fobcy.example');
+  assert.equal(inviteNeedsServerChange(invite, 'https://makao.example'), true);
+  assert.equal(inviteNeedsServerChange(invite, 'https://obcy.example/'), false);
+  assert.equal(inviteNeedsServerChange({ roomId: 'ABC234', serverUrl: 'makao.example' }, 'https://makao.example'), false);
+  assert.equal(inviteNeedsServerChange({ roomId: 'ABC234', serverUrl: '' }, 'https://makao.example'), false);
+});
+
+test('link aplikacji bez adresu serwera nie wskazuje fikcyjnego hosta', () => {
+  assert.equal(parseInviteText('makao://join?room=ABC234').serverUrl, '');
 });

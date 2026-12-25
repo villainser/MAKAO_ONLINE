@@ -2039,7 +2039,8 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
             onClick={() => catchMakao(p.id)}
             disabled={!canCatchMakaoNow(p.id) || hasPendingAction}
           >
-            Złap Makao
+            <span>Złap Makao</span>
+            <small>{p.name}</small>
           </button>
         )}
         {isHost && !isGameOver && p.id !== myPlayerId && (

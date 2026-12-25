@@ -1,5 +1,26 @@
 const ROOM_CODE_LENGTH = 6;
 
+export function normalizeServerAddress(value) {
+  const trimmed = String(value || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  const hasProtocol = /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed);
+  const hostPart = trimmed.split('/')[0].split(':')[0];
+  const defaultProtocol = /^(localhost|\d{1,3}(?:\.\d{1,3}){3})$/i.test(hostPart) ? 'http' : 'https';
+  const candidate = hasProtocol ? trimmed : `${defaultProtocol}://${trimmed}`;
+
+  try {
+    return new URL(candidate).origin;
+  } catch {
+    return candidate;
+  }
+}
+
+// Zaproszenie na inny serwer wymaga zgody gracza: zmiana serwera zrywa bieżącą sesję.
+export function inviteNeedsServerChange(invite, currentServerUrl) {
+  const invited = normalizeServerAddress(invite?.serverUrl);
+  return Boolean(invited) && invited !== normalizeServerAddress(currentServerUrl);
+}
+
 function cleanRoomId(value) {
   return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, ROOM_CODE_LENGTH);
 }
@@ -43,7 +64,7 @@ function parseUrlInvite(urlText) {
     );
     if (!roomId) return null;
 
-    const inviteServerUrl = String(url.searchParams.get('server') || '').trim() || url.origin;
+    const inviteServerUrl = String(url.searchParams.get('server') || '').trim() || getHttpOrigin(url);
 
     return {
       roomId,

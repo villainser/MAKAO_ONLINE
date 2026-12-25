@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import audioManager from '../audio/AudioManager.js';
-import { parseInviteText } from '../inviteUtils.js';
+import { inviteNeedsServerChange, normalizeServerAddress, parseInviteText } from '../inviteUtils.js';
 import { addNativeInviteListener, getPendingNativeInviteText } from '../nativeBridge.js';
 
 const AUDIO_ENABLED_STORAGE_KEY = 'makaoAudioEnabled';
@@ -206,7 +206,6 @@ function Home({
   onServerUrlReset
 }) {
   const autoJoinedInviteRef = useRef('');
-  const appliedInviteServerRef = useRef('');
   const inviteTextAreaRef = useRef(null);
   const homeCardRef = useRef(null);
   const homeMenuAnimationRef = useRef(null);
@@ -567,16 +566,16 @@ function Home({
     saveEnabledSetting(HAPTICS_ENABLED_STORAGE_KEY, hapticsEnabled);
   }, [hapticsEnabled]);
 
-  useEffect(() => {
-    if (!pendingInvite?.serverUrl) return;
-    const inviteServerKey = `${pendingInvite.appliedAt || 'initial'}:${pendingInvite.serverUrl}`;
-    if (appliedInviteServerRef.current === inviteServerKey) return;
-    appliedInviteServerRef.current = inviteServerKey;
-    onServerUrlChange(pendingInvite.serverUrl);
-  }, [onServerUrlChange, pendingInvite?.appliedAt, pendingInvite?.serverUrl]);
+  const needsServerDecision = inviteNeedsServerChange(pendingInvite, serverUrl);
+  const keepCurrentServer = () => {
+    setPendingInvite(null);
+    setRoomId('');
+    setInviteDraft('');
+    setInviteStatus('Zaproszenie odrzucone. Serwer bez zmian.');
+  };
 
   useEffect(() => {
-    if (!pendingInvite?.roomId) return;
+    if (!pendingInvite?.roomId || needsServerDecision) return;
     const cleanName = playerName.trim();
     const cleanInviteRoomId = cleanRoomId(roomId);
     if (!cleanName || cleanInviteRoomId.length !== 6 || !canUseServer) return;
@@ -585,7 +584,7 @@ function Home({
     if (autoJoinedInviteRef.current === joinKey) return;
     autoJoinedInviteRef.current = joinKey;
     onJoinRoom(cleanName, cleanInviteRoomId);
-  }, [canUseServer, onJoinRoom, pendingInvite, playerName, roomId, serverUrl]);
+  }, [canUseServer, needsServerDecision, onJoinRoom, pendingInvite, playerName, roomId, serverUrl]);
 
   useEffect(() => {
     let cancelled = false;
@@ -616,7 +615,7 @@ function Home({
   const joinPrimaryLabel = !hasJoinRoomCode
     ? 'Użyj linku'
     : (!hasPlayerName ? 'Wpisz nick' : 'Dołącz');
-  const joinPrimaryDisabled = hasJoinRoomCode && hasPlayerName && !canUseServer;
+  const joinPrimaryDisabled = needsServerDecision || (hasJoinRoomCode && hasPlayerName && !canUseServer);
   const handleJoinPrimaryAction = () => {
     if (!hasJoinRoomCode) {
       if (inviteDraft.trim()) {
@@ -821,7 +820,21 @@ function Home({
               />
             )}
 
-            {pendingInvite ? (
+            {needsServerDecision ? (
+              <div className="home-invite-panel home-invite-panel-active" role="alert">
+                <strong>Zaproszenie na inny serwer</strong>
+                <span className="home-invite-server">{normalizeServerAddress(pendingInvite.serverUrl)}</span>
+                <span>Zmiana serwera zakończy Twój udział w obecnej partii. Zgódź się tylko, jeśli znasz ten adres.</span>
+                <div className="home-invite-server-actions">
+                  <button className="btn" type="button" onClick={() => onServerUrlChange(pendingInvite.serverUrl)}>
+                    Zmień serwer
+                  </button>
+                  <button className="btn btn-secondary" type="button" onClick={keepCurrentServer}>
+                    Odrzuć
+                  </button>
+                </div>
+              </div>
+            ) : pendingInvite ? (
               <div className="home-invite-panel home-invite-panel-active" role="status">
                 <strong>{pendingInvite.roomName || `Stół ${pendingInvite.roomId}`}</strong>
                 <span>{inviteStatus || 'Wpisz swój nick do gry.'}</span>

@@ -334,6 +334,7 @@
 }
 
 .game-screen.game-table-web .opponent-row span {
+  display: block;
   color: #e7d7b2;
   font-family: Georgia, "Times New Roman", serif;
   font-size: clamp(0.72rem, 1vw, 1.08rem);
@@ -407,16 +408,30 @@
 
 .game-screen.game-table-web .catch-button {
   position: absolute;
-  top: calc(100% + 5px);
-  left: 50%;
-  width: max-content;
-  min-height: 34px;
-  transform: translateX(-50%);
-  border: 1px solid rgba(255, 224, 128, 0.62);
-  border-radius: 999px;
-  padding-inline: 12px;
-  font-size: 0.65rem;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  min-height: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  transform: none;
+  border: 0;
+  border-radius: 0;
+  padding: 2px 6px;
+  font-size: 0.9rem;
+  line-height: 1.05;
 }
+
+.game-screen.game-table-web .catch-button small {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 
 .game-screen.game-table-web .host-chip-actions {
   position: absolute;
@@ -577,7 +592,9 @@
   width: max-content;
   max-width: min(70vw, 680px);
   min-height: 0;
-  transform: translateX(-50%);
+  z-index: 54;
+  /* `translate` składa się z transform z animacji wejścia, więc nie znika po jej końcu. */
+  translate: -50% 0;
   border: 1px solid rgba(248, 211, 107, 0.44);
   border-radius: 999px;
   padding: 7px 16px;
@@ -1403,6 +1420,47 @@
   .game-screen.game-table-web .game-menu-sheet {
     display: grid !important;
     max-height: calc(100dvh - 84px);
+  }
+}
+
+.game-screen.game-table-web .game-over-actions {
+  margin-top: 48px;
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .game-screen.game-table-web .opponent-row span {
+    font-size: 0.8rem;
+  }
+
+  .game-screen.game-table-web .table-banner,
+  .game-screen.game-table-web .table-hint,
+  .game-screen.game-table-web .game-over-actions {
+    top: calc(clamp(57px, 15dvh, 70px) + 62px);
+    font-size: 0.8rem;
+  }
+
+  .game-screen.game-table-web .game-over-actions {
+    margin-top: 40px;
+  }
+}
+
+@media (orientation: portrait) and (max-width: 900px) {
+  .game-screen.game-table-web .opponent-row span {
+    font-size: 0.8rem;
+  }
+
+  .game-screen.game-table-web .opponent-chip {
+    flex: 1 1 0;
+    min-width: 112px;
+    max-width: 202px;
+  }
+
+  .game-screen.game-table-web .table-banner,
+  .game-screen.game-table-web .table-hint,
+  .game-screen.game-table-web .game-over-actions {
+    max-width: calc(100vw - 24px);
+    border-radius: 18px;
+    font-size: 0.85rem;
   }
 }
 
