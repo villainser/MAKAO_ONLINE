@@ -1,3 +1,5 @@
+import { TurnCountdown } from './components/TableExtras.jsx';
+import { toPlayerMessage } from './shared/errorMessages.js';
 import { normalizeServerAddress } from './inviteUtils.js';
 import { migrateSavedServer } from './serverMigration.js';
 import { useState, useEffect, useMemo, useCallback, useRef, useLayoutEffect } from 'react';
@@ -358,8 +360,11 @@ function NativeTableOverlay({
         currentPlayerName: payload.currentPlayerName || '',
         isMyTurn: Boolean(payload.isMyTurn),
         gameOver: Boolean(payload.gameOver),
-        paused: Boolean(payload.paused)
+        paused: Boolean(payload.paused),
+        deadline: Number(payload.turnRemainingMs) > 0 ? Date.now() + Number(payload.turnRemainingMs) : null
       });
+      // Host zaczął rewanż: stół gra dalej, więc ekran końca znika u wszystkich.
+      if (!payload.gameOver) setOverlayGameOver(null);
       return;
     }
     if (event?.type === 'session_refresh_result') {
@@ -519,6 +524,12 @@ function NativeTableOverlay({
     });
   };
 
+  const rematchFromOverlay = () => {
+    sendOverlayCommand('rematch', { source: 'react_overlay' }).catch(() => {
+      pushOverlayToast({ level: 'error', title: 'Rewanż', message: 'Nie udało się zacząć rewanżu.' });
+    });
+  };
+
   const returnToLobbyFromOverlay = () => {
     setMenuOpen(false);
     setConfirmLeaveOpen(false);
@@ -542,6 +553,7 @@ function NativeTableOverlay({
           <div className="native-table-overlay-turn-stack" aria-live="polite">
             <div className={isMyTurn ? 'native-table-overlay-turn-status native-table-overlay-turn-status-active' : 'native-table-overlay-turn-status'}>
               {turnStatusText}
+              {!isGameOver && <TurnCountdown deadline={overlayTurnStatus?.deadline} isMyTurn={isMyTurn} />}
             </div>
             {activeEffect && (
               <div className="native-table-overlay-effect-badge">
@@ -741,12 +753,21 @@ function NativeTableOverlay({
                     ? (didWin ? `Zwycięzca: ${winnerName}` : `Wygrał: ${winnerName}`)
                     : 'Partia zakończona.')}
               </span>
-              {!canReturnLobby && <small>Czeka host.</small>}
+              {!canReturnLobby && <small>Rewanż zaczyna host.</small>}
             </div>
             <div className="native-table-overlay-game-over-actions">
+              {canReturnLobby && !endedBecausePlayerLeft && (
+                <button type="button" className="native-table-overlay-menu-button" onClick={rematchFromOverlay}>
+                  REWANŻ
+                </button>
+              )}
               {canReturnLobby && (
-                <button type="button" className="native-table-overlay-menu-button" onClick={returnToLobbyFromOverlay}>
-                  {endedBecausePlayerLeft ? 'CZEKAJ W POKOJU' : 'KOLEJNA PARTIA'}
+                <button
+                  type="button"
+                  className={endedBecausePlayerLeft ? 'native-table-overlay-menu-button' : 'native-table-overlay-secondary'}
+                  onClick={returnToLobbyFromOverlay}
+                >
+                  {endedBecausePlayerLeft ? 'CZEKAJ W POKOJU' : 'LOBBY'}
                 </button>
               )}
               <button type="button" className="native-table-overlay-secondary" onClick={confirmLeaveFromOverlay}>
@@ -875,7 +896,7 @@ function App() {
           } else {
             setRoom(null);
             setGameState(null);
-            setSessionNotice(response?.error || 'Nie udało się wznowić sesji. Spróbuj ponownie.');
+            setSessionNotice(toPlayerMessage(response?.error) || 'Nie udało się wznowić sesji. Spróbuj ponownie.');
           }
         });
       }
@@ -1010,7 +1031,7 @@ function App() {
         pushNotification({
           type: 'error',
           title: 'Nie można utworzyć pokoju',
-          message: response?.error || 'Brak odpowiedzi serwera.'
+          message: toPlayerMessage(response?.error) || 'Brak odpowiedzi serwera.'
         });
       }
     });
@@ -1048,7 +1069,7 @@ function App() {
         pushNotification({
           type: 'error',
           title: 'Nie można dołączyć',
-          message: response?.error || 'Brak odpowiedzi serwera.'
+          message: toPlayerMessage(response?.error) || 'Brak odpowiedzi serwera.'
         });
       }
     });
@@ -1161,7 +1182,7 @@ function App() {
             setGameState(null);
             setSessionNotice('Stół jest zakończony albo niedostępny.');
           } else {
-            setSessionNotice(response?.error || 'Nie udało się wrócić do lobby.');
+            setSessionNotice(toPlayerMessage(response?.error) || 'Nie udało się wrócić do lobby.');
           }
         });
         return;

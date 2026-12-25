@@ -371,9 +371,19 @@ public final class NativeGameClient {
         socket.emit(EVENT_START_GAME);
     }
 
-    public void returnToLobby() {
+    public void startRematch() {
         if (!isConnected() || !hasRoom()) return;
         listener.onStatus("Rewanż…");
+        try {
+            socket.emit(EVENT_START_GAME, new JSONObject().put("rematch", true));
+        } catch (JSONException ignored) {
+            // Stały klucz i wartość logiczna nie mogą dać błędu JSON.
+        }
+    }
+
+    public void returnToLobby() {
+        if (!isConnected() || !hasRoom()) return;
+        listener.onStatus("Wracam do lobby…");
         socket.emit(EVENT_RETURN_TO_LOBBY);
     }
 

@@ -5,7 +5,7 @@ public final class NativeReliableActionRules {
     }
 
     public static boolean shouldRetry(String code, boolean retryable) {
-        return retryable && "PERSISTENCE_FAILED".equals(code);
+        return retryable && ("PERSISTENCE_FAILED".equals(code) || "RATE_LIMITED".equals(code));
     }
 
     public static boolean canSubmitDependentAction(boolean hasPendingGameAction) {

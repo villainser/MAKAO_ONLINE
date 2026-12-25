@@ -17,6 +17,7 @@ public class NativeSessionPersistenceTest {
     @Test
     public void onlyDurabilityFailureRetriesTheSameNativeIntent() {
         assertEquals(true, NativeReliableActionRules.shouldRetry("PERSISTENCE_FAILED", true));
+        assertEquals(true, NativeReliableActionRules.shouldRetry("RATE_LIMITED", true));
         assertEquals(false, NativeReliableActionRules.shouldRetry("STATE_VERSION_MISMATCH", true));
         assertEquals(false, NativeReliableActionRules.shouldRetry("PERSISTENCE_FAILED", false));
     }

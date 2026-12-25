@@ -1,3 +1,5 @@
+import { toPlayerMessage } from './shared/errorMessages.js';
+
 export const TABLE_RETURN_COPY = Object.freeze({
   action: 'Wróć do stołu',
   pending: 'Wracam do stołu…',
@@ -40,7 +42,7 @@ export function getPendingMoveHint({ pendingAction = false, connected = true } =
 }
 
 export function getHumanMoveErrorMessage(message) {
-  const normalized = String(message || '').trim();
+  const normalized = toPlayerMessage(message).trim();
   if (!normalized || /serwer|server|synchroniz/i.test(normalized)) {
     return 'Ten ruch się nie udał. Spróbuj ponownie.';
   }

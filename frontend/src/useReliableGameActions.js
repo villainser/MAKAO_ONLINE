@@ -54,7 +54,8 @@ export function clearPendingGameActionsForSession(
 }
 
 export function shouldRetryReliableAction(response) {
-  return response?.retryable === true && response?.code === 'PERSISTENCE_FAILED';
+  return response?.retryable === true
+    && (response?.code === 'PERSISTENCE_FAILED' || response?.code === 'RATE_LIMITED');
 }
 
 export function useReliableGameActions({ socket, roomId, playerId, stateVersion }) {

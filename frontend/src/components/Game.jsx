@@ -1,3 +1,5 @@
+import { GameOverPanel, MakaoCallout, TurnCountdown } from './TableExtras.jsx';
+import { getLocalTurnDeadline, getMakaoCallout } from '../tableRules.js';
 import { useEffect, useRef, useState } from 'react';
 import {
   EVENTS,
@@ -39,7 +41,7 @@ const HAPTICS_ENABLED_STORAGE_KEY = 'makaoHapticsEnabled';
 const HAND_SORT_MODES = [
   { id: 'rank', label: 'Wartość', hint: 'Joker -> A -> 2, mocne karty z przodu' },
   { id: 'suit', label: 'Kolor', hint: 'Kier, karo, trefl, pik' },
-  { id: 'type', label: 'Typ', hint: 'Kary, ⏸, specjalne, zwykłe' },
+  { id: 'type', label: 'Typ', hint: 'Kary, pauzy, specjalne, zwykłe' },
   { id: 'playable', label: 'Możliwe', hint: 'Karty możliwe teraz idą na początek' },
   { id: 'duplicates', label: 'Duplikaty', hint: 'Identyczne karty z wielu talii jako stos' },
   { id: 'draw', label: 'Dobranie', hint: 'Pierwotna kolejność kart' }
@@ -102,6 +104,8 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
     thumbWidth: 100
   });
   const [now, setNow] = useState(() => Date.now());
+  const [makaoCallout, setMakaoCallout] = useState(null);
+  const makaoCalloutVersionRef = useRef(gameState.stateVersion || 0);
   const handScrollRef = useRef(null);
   const discardDropRef = useRef(null);
   const pointerDragRef = useRef(null);
@@ -156,6 +160,20 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
       if (window.advanceTime) delete window.advanceTime;
     };
   }, []);
+
+  useEffect(() => {
+    const version = gameState.stateVersion || 0;
+    if (version <= makaoCalloutVersionRef.current) return;
+    makaoCalloutVersionRef.current = version;
+    const callout = getMakaoCallout(gameState.turnEvents);
+    if (callout) window.setTimeout(() => setMakaoCallout({ ...callout, version }), 0);
+  }, [gameState.stateVersion, gameState.turnEvents]);
+
+  useEffect(() => {
+    if (!makaoCallout) return undefined;
+    const timerId = window.setTimeout(() => setMakaoCallout(null), 1800);
+    return () => window.clearTimeout(timerId);
+  }, [makaoCallout]);
 
   useEffect(() => {
     const intervalId = window.setInterval(() => setNow(Date.now()), 500);
@@ -1034,6 +1052,10 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
     socket.emit(EVENTS.TRANSFER_HOST, { targetPlayerId });
   };
 
+  const startRematch = () => {
+    socket.emit(EVENTS.START_GAME, { rematch: true });
+  };
+
   const returnToLobby = () => {
     socket.emit(EVENTS.RETURN_TO_LOBBY);
   };
@@ -1128,7 +1150,7 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
   };
 
   const formatPauseCount = (count) => {
-    return `⏸ ${Math.max(0, count || 0)}`;
+    return `pauzy: ${Math.max(0, count || 0)}`;
   };
 
   const formatCardCount = (count) => {
@@ -1195,8 +1217,8 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
     const name = getPlayerName(event.playerId);
     const nextName = event.nextPlayerId ? getPlayerName(event.nextPlayerId) : getPlayerName(currentPlayerId);
     if (event.type === 'skip_added') return `${name} ma ${formatPauseCount(event.remaining)}`;
-    if (event.type === 'skip_used') return `${name} ⏸. Zostaje ${formatPauseCount(event.remaining)}. Teraz gra ${nextName}`;
-    if (event.type === 'skip_finished') return `${name} ⏸. Zużyte. Teraz gra ${nextName}`;
+    if (event.type === 'skip_used') return `${name} pauzuje. Zostały ${formatPauseCount(event.remaining)}. Teraz gra ${nextName}`;
+    if (event.type === 'skip_finished') return `${name} kończy pauzę. Teraz gra ${nextName}`;
     if (event.type === 'auto_draw_playable') {
       if (event.playerId === myPlayerId) return `Dobrałeś ${formatCard(event.drawnCard)}. Decydujesz: zagrać albo spasować`;
       return `${name} dobrał kartę. ${name} decyduje: zagrać albo spasować`;
@@ -1212,7 +1234,7 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
     if (event.type === 'makao_caught') return `${name} złapany na braku Makao: +${event.amount}`;
     if (event.type === 'player_finished') return `${name} skończył grę`;
     if (event.type === 'game_over') return `Wygrał ${name}`;
-    if (event.type === 'game_paused_disconnect') return `Gra ⏸: czekamy na powrót gracza ${name}`;
+    if (event.type === 'game_paused_disconnect') return `Gra wstrzymana: czekamy na powrót gracza ${name}`;
     if (event.type === 'game_resumed_disconnect') return `${name} wrócił do gry`;
     if (event.type === 'game_paused_manual') return `${name} wstrzymał grę`;
     if (event.type === 'game_resumed_manual') return `${name} wznowił grę`;
@@ -1242,13 +1264,13 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
       play_cards: cards ? `zagrał ${cards}${request}` : `ruch: ${event.details?.cardCount || 1} kart`,
       draw_card: event.details?.canPlayDrawnCard ? 'dobrał kartę i decyduje' : 'dobranie karty',
       accept_penalty: `przyjęcie kary +${event.details?.amount || '?'}`,
-      accept_skip: `przyjęcie ⏸ ${event.details?.amount ? `(${formatPauseCount(event.details.amount)})` : ''}`,
+      accept_skip: `przyjęcie pauzy ${event.details?.amount ? `(${formatPauseCount(event.details.amount)})` : ''}`,
       declare_makao: 'Makao',
       catch_makao: `złapanie Makao gracza ${getPlayerName(event.details?.targetPlayerId)}: +${event.details?.amount || '?'}`,
       pass_turn: 'pas po dobraniu',
       player_disconnected: 'rozłączenie',
       player_reconnected: 'powrót do gry',
-      game_paused: '⏸',
+      game_paused: 'wstrzymanie gry',
       game_resumed: 'wznowienie',
       host_removed_player: `usunięcie gracza ${getPlayerName(event.details?.targetPlayerId)}`,
       player_left: 'opuszczenie gry',
@@ -1258,7 +1280,8 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
       host_transferred: `przekazanie hosta ${getPlayerName(event.details?.targetPlayerId)}`,
       turn_timeout_loss: 'przegrana po czasie'
     };
-    return `${version} ${actor}: ${labels[event.type] || event.type}`;
+    const timedOut = event.details?.timedOut ? ' (minął czas)' : '';
+    return `${version} ${actor}: ${labels[event.type] || event.type}${timedOut}`;
   };
 
   const myMakaoState = gameState.makao?.[myPlayerId];
@@ -1438,7 +1461,7 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
       const existingPauses = gameState.activeEffect?.type === EFFECT_TYPES.SKIP_TURN
         ? gameState.activeEffect.amount
         : 0;
-      return `${selectedCount}. ⏸ po ruchu: ${formatPauseCount(existingPauses + selectedCardObjects.length)}.`;
+      return `${selectedCount} · po ruchu ${formatPauseCount(existingPauses + selectedCardObjects.length)}.`;
     }
 
     if (firstRank === 'ace') {
@@ -1620,7 +1643,7 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
     }
     if (gamePaused) {
       return gameState.pauseReason === 'manual'
-        ? `⏸: ${getPlayerName(gameState.pausedPlayerId)} zaraz wraca`
+        ? `Gra wstrzymana: ${getPlayerName(gameState.pausedPlayerId)} zaraz wraca`
         : `Czekamy na powrót gracza ${getPlayerName(gameState.pausedPlayerId)}`;
     }
     if (!isMyTurn) {
@@ -1962,7 +1985,6 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
       ? 'Partia zakończona'
       : (gameState.winnerId === myPlayerId ? 'Wygrałeś' : `Wygrał ${getPlayerName(gameState.winnerId)}`))
     : (gamePaused ? 'Gra wstrzymana' : (isMyTurn ? 'Twoja tura' : `Gra ${getPlayerName(currentPlayerId)}`));
-  const lastTimedOutPlayerId = gameState.timedOutPlayers?.at(-1)?.playerId;
   const latestPlayerLeftEvent = [...(gameState.moveHistory || [])]
     .reverse()
     .find(event => event.type === 'player_left');
@@ -2010,14 +2032,14 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
       <article
         key={p.id}
         data-player-id={p.id}
-        className={`opponent-chip ${currentPlayerId === p.id ? 'opponent-active' : ''}`}
+        className={`opponent-chip ${!isGameOver && currentPlayerId === p.id ? 'opponent-active' : ''}`}
       >
         <div className="opponent-row">
           <strong>{p.name}</strong>
           <span>{hasMakao ? 'Makao' : formatCardCount(handCount)}</span>
         </div>
         <div className="opponent-flags">
-          {currentPlayerId === p.id && <span className="flag-badge flag-turn">Tura</span>}
+          {!isGameOver && currentPlayerId === p.id && <span className="flag-badge flag-turn">Tura</span>}
           {!p.isOnline && <span className="flag-badge flag-offline">Offline</span>}
           {gameState.timedOutPlayers?.some(player => player.playerId === p.id) && <span className="flag-badge flag-timeout">Timeout</span>}
           {(gameState.skipTurns?.[p.id] || 0) > 0 && <span className="flag-badge flag-skip">{formatPauseCount(gameState.skipTurns[p.id])}</span>}
@@ -2146,7 +2168,10 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
             <strong>Pokój {room.id}</strong>
             <span>{socket.connected ? 'Online' : 'Offline'}</span>
           </p>
-          <h1 className="game-turn-plaque">{currentStatus}</h1>
+          <h1 className="game-turn-plaque">
+            {currentStatus}
+            {!isGameOver && !gamePaused && <TurnCountdown deadline={getLocalTurnDeadline(gameState)} isMyTurn={isMyTurn} />}
+          </h1>
           <div className="status-line">
             {(gameState.skipTurns?.[myPlayerId] || 0) > 0 && <span className="status-chip-skip">{formatPauseCount(gameState.skipTurns[myPlayerId])}</span>}
             {myMakaoReady && <span className="status-chip-makao">Makao</span>}
@@ -2224,7 +2249,7 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
                   setShowGameMenu(false);
                 }}
               >
-                ⏸
+                Wstrzymaj
               </button>
             )}
             {canResumeManualPause && (
@@ -2417,41 +2442,43 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
       </aside>
 
       <section className="table-zone">
-        {isGameOver && (
-          <div className="table-banner banner-success">
-            {endedBecausePlayerLeft
-              ? `${leftPlayerName} opuścił pokój. Partia została zakończona.`
-              : (gameState.endReason === 'host_admin'
-                ? 'Partia zakończona przez hosta'
-                : gameState.endReason === 'timeout'
-                  ? `${getPlayerName(lastTimedOutPlayerId)} przekroczył limit czasu. Wygrał ${getPlayerName(gameState.winnerId)}`
-                  : `Wygrał ${getPlayerName(gameState.winnerId)}`)}
-          </div>
+        {makaoCallout && !isGameOver && (
+          <MakaoCallout key={makaoCallout.version} callout={makaoCallout} playerName={getPlayerName(makaoCallout.playerId)} />
         )}
 
-        {isGameOver && (
-          <div className="game-over-actions">
-            {endedBecausePlayerLeft ? (
-              <>
-                {isHost && (
-                  <button className="btn btn-primary" type="button" onClick={returnToLobby}>
-                    Czekaj w pokoju
-                  </button>
-                )}
-                <button className="btn btn-secondary" type="button" onClick={requestLeaveRoom}>
-                  Opuść pokój
-                </button>
-              </>
-            ) : (
-              isHost ? (
+        {isGameOver && !endedBecausePlayerLeft && (
+          <GameOverPanel
+            title={gameState.endReason === 'host_admin'
+              ? 'Partia zakończona przez hosta'
+              : (gameState.winnerId === myPlayerId ? 'Wygrana!' : `Wygrywa ${getPlayerName(gameState.winnerId)}`)}
+            isWinner={gameState.winnerId === myPlayerId}
+            room={room}
+            gameState={gameState}
+            players={displayPlayers}
+            myPlayerId={myPlayerId}
+            isHost={isHost}
+            onRematch={startRematch}
+            onLobby={returnToLobby}
+            onLeave={requestLeaveRoom}
+          />
+        )}
+
+        {isGameOver && endedBecausePlayerLeft && (
+          <>
+            <div className="table-banner banner-success">
+              {`${leftPlayerName} opuścił pokój. Partia została zakończona.`}
+            </div>
+            <div className="game-over-actions">
+              {isHost && (
                 <button className="btn btn-primary" type="button" onClick={returnToLobby}>
-                  Kolejna partia
+                  Czekaj w pokoju
                 </button>
-              ) : (
-                <span>Host przygotuje następną partię</span>
-              )
-            )}
-          </div>
+              )}
+              <button className="btn btn-secondary" type="button" onClick={requestLeaveRoom}>
+                Opuść pokój
+              </button>
+            </div>
+          </>
         )}
 
         {!isGameOver && activeEffectText && (
@@ -2818,7 +2845,7 @@ function Game({ socket, room, gameState, socketId, onLeaveRoom, onRefreshSession
           <div className="glass-panel modal-sheet">
             <h3>{showHostResumeConfirm.step === 1 ? 'Wymusić wznowienie?' : 'Potwierdź jeszcze raz'}</h3>
             <p>
-              {getPlayerName(gameState.pausedPlayerId)} nadal ma aktywne ⏸. Wymuszenie wznowienia zostanie zapisane w logu administracyjnym.
+              {getPlayerName(gameState.pausedPlayerId)} nadal ma aktywną pauzę. Wymuszenie wznowienia zostanie zapisane w logu administracyjnym.
             </p>
             <button className="btn" onClick={confirmHostResumeOverride}>
               {showHostResumeConfirm.step === 1 ? 'Potwierdź' : 'Wymuś wznowienie'}

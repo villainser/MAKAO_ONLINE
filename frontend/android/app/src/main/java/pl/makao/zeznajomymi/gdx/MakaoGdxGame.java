@@ -776,6 +776,14 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
             leaveCurrentNativeRoom();
             return;
         }
+        if ("rematch".equals(command)) {
+            if (nativeClient == null || !nativeClient.hasRoom() || !canRequestRematch()) {
+                showNotice("Rewanż uruchamia host");
+                return;
+            }
+            nativeClient.startRematch();
+            return;
+        }
         if ("return_lobby".equals(command)) {
             if (nativeClient != null && nativeClient.hasRoom()) {
                 if (!canRequestRematch()) {
@@ -4076,12 +4084,10 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
         shapes.rectLine(128f, 396f, 832f, 396f, allReady ? 2.8f : 1.6f);
         shapes.rectLine(128f, 128f, 832f, 128f, 1.2f);
         shapes.rectLine(182f, 262f, 778f, 262f, 1.0f);
-        shapes.setColor(1f, 1f, 1f, 0.026f);
-        shapes.ellipse(234f, 246f, 492f, 74f);
     }
 
     private void drawNativeLobbyDeckDecor() {
-        float idleY = 220f + nativeShellSway(1.5f) * 2f;
+        float idleY = 190f + nativeShellSway(1.5f) * 2f;
         drawCardBack(WORLD_WIDTH / 2f - 16f, idleY + 2f, 42f, 63f, -8f + nativeShellSway(0.2f) * 2f, 1f, new Color(1f, 1f, 1f, 0.72f));
         drawCardBack(WORLD_WIDTH / 2f + 16f, idleY, 42f, 63f, 7f + nativeShellSway(0.6f) * 2f, 1f, new Color(1f, 1f, 1f, 0.78f));
         if (lobbyDealPreviewTimer <= 0f) return;
@@ -4108,11 +4114,11 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
             : nativeRoomState.name;
         Rectangle panel = lobbyRoomPanelBounds();
         labelFont.setColor(0.72f, 0.78f, 0.82f, 0.9f);
-        labelFont.draw(batch, "Pokój", panel.x + 18f, panel.y + panel.height - 18f);
+        labelFont.draw(batch, "Pokój", panel.x + 18f, panel.y + panel.height - 8f);
         messageFont.setColor(1f, 0.98f, 0.88f, 1f);
-        messageFont.draw(batch, compactText(roomName, 20), panel.x + 18f, panel.y + panel.height - 48f);
+        messageFont.draw(batch, compactText(roomName, 20), panel.x + 18f, panel.y + panel.height - 29f);
         labelFont.setColor(0.80f, 0.84f, 0.80f, 0.82f);
-        labelFont.draw(batch, "Kod: " + (nativeRoomState == null || nativeRoomState.id == null ? "------" : nativeRoomState.id), panel.x + 18f, panel.y + 21f);
+        labelFont.draw(batch, "Kod: " + (nativeRoomState == null || nativeRoomState.id == null ? "------" : nativeRoomState.id), panel.x + 18f, panel.y + 22f);
     }
 
     private void drawNativeLobbyCenterText() {
@@ -4182,14 +4188,12 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
             Rectangle seat = lobbySeatBounds(i);
             if (i < nativeRoomState.players.size()) {
                 MakaoPlayer player = nativeRoomState.players.get(i);
+                int wins = player.id == null ? 0 : nativeRoomState.wins.getOrDefault(player.id, 0);
                 boolean host = player.host || (nativeRoomState.hostId != null && nativeRoomState.hostId.equals(player.id));
                 labelFont.setColor(player.online ? new Color(0.94f, 0.97f, 0.96f, 1f) : new Color(0.68f, 0.72f, 0.76f, 0.72f));
-                drawFullPlayerName(labelFont, cleanDisplayName(player.name), seat.x + 38f, seat.y + 32f, seat.width - 104f, 0.48f);
+                drawFullPlayerName(labelFont, cleanDisplayName(player.name), seat.x + 38f, seat.y + 42f, seat.width - 56f, 0.44f);
                 labelFont.setColor(player.ready ? new Color(0.54f, 0.92f, 0.65f, 1f) : new Color(0.96f, 0.76f, 0.34f, 0.92f));
-                drawCenteredFitted(labelFont, host ? "host" : (player.ready ? "gotowy" : "czeka"), seat.x + seat.width - 42f, seat.y + 31f, 76f, 0.42f);
-                labelFont.setColor(0.98f, 0.91f, 0.70f, 0.82f);
-                int wins = player.id == null ? 0 : nativeRoomState.wins.getOrDefault(player.id, 0);
-                drawCenteredFitted(labelFont, "W: " + wins, seat.x + seat.width - 42f, seat.y + 15f, 76f, 0.34f);
+                drawCenteredFitted(labelFont, (host ? "host" : (player.ready ? "gotowy" : "czeka")) + (wins > 0 ? " · W: " + wins : ""), seat.x + seat.width / 2f + 10f, seat.y + 21f, seat.width - 56f, 0.42f);
             } else {
                 labelFont.setColor(0.78f, 0.84f, 0.84f, 0.50f);
                 drawCenteredFitted(labelFont, "+ miejsce", seat.x + seat.width / 2f + 8f, seat.y + 31f, seat.width - 40f, 0.46f);
@@ -5054,7 +5058,7 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
 
     private String gameOverHintText() {
         if (nativeClient == null || !nativeClient.hasRoom()) return "Powtórka lokalna";
-        return canRequestRematch() ? "Wróć do lobby i rozdaj ponownie" : "Rewanż uruchamia host";
+        return canRequestRematch() ? "Zagrajcie jeszcze raz" : "Rewanż uruchamia host";
     }
 
     private void drawGameLeaveButton() {
@@ -6346,6 +6350,17 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
                 ? "Nie przebija kary"
                 : "Nie pasuje";
         }
+        if (normalized.contains("nie przebijają kary")) return "Nie przebija kary";
+        if (normalized.contains("nie pasuje")) {
+            return latestState != null && "draw_penalty".equals(latestState.activeEffectType)
+                ? "Nie przebija kary"
+                : "Nie pasuje";
+        }
+        if (normalized.contains("tylko dobraną kartę")) return "Zacznij od dobranej";
+        if (normalized.contains("tej samej wartości")) return "Ta sama wartość";
+        if (normalized.contains("gra ktoś inny")) return "Czekaj na swoją turę";
+        if (normalized.contains("odpowiada inny gracz")) return "To nie Twoja kara";
+        if (normalized.contains("makao") || normalized.contains("przy stole")) return message.trim();
         if (normalized.contains("active penalty rules")) return "Nie przebija kary";
         if (normalized.contains("only play the card you just drawn")) return "Zacznij od dobranej";
         if (normalized.contains("only play multiple cards of the same rank")) return "Ten sam symbol";
@@ -8058,7 +8073,7 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
                     showNotice("Rewanż uruchamia host");
                     return true;
                 }
-                nativeClient.returnToLobby();
+                nativeClient.startRematch();
                 return true;
             }
             seedPrototypeTable();
@@ -9274,7 +9289,8 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
             + ":" + state.stateVersion
             + ":" + currentPlayerId
             + ":" + state.gameOver
-            + ":false";
+            + ":" + state.paused
+            + ":" + state.turnDeadlineAt;
         if (key.equals(lastHybridTurnStatusKey)) return;
         lastHybridTurnStatusKey = key;
 
@@ -9287,7 +9303,8 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
             payload.put("myPlayerId", myPlayerId);
             payload.put("isMyTurn", !currentPlayerId.isEmpty() && currentPlayerId.equals(myPlayerId));
             payload.put("gameOver", state.gameOver);
-            payload.put("paused", false);
+            payload.put("paused", state.paused);
+            payload.put("turnRemainingMs", state.turnRemainingMs());
             emitHybridOverlayEvent("turn_status", payload);
         } catch (JSONException ignored) {
             // Turn status in the web overlay is best-effort; GDX remains the table renderer.

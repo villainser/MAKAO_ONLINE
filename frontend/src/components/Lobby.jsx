@@ -12,7 +12,7 @@ const QUEEN_VARIANT_DETAILS = {
   [QUEEN_VARIANTS.WARSAW_PARDON]: {
     label: 'Warszawska',
     description: 'Dama na wszystko, wszystko na damę. Dama pik i dama kier anulują aktywną karę brania kart.',
-    consequence: 'Pozostałe damy nie anulują kary, a żadna dama nie zdejmuje ⏸ z 4.'
+    consequence: 'Pozostałe damy nie anulują kary, a żadna dama nie zdejmuje pauzy z 4.'
   }
 };
 
@@ -359,6 +359,15 @@ function Lobby({ socket, room, socketId, serverUrl, onLeaveRoom }) {
             Udostępnij
           </button>
           <span>{copyStatus || `Kod ${room.id}`}</span>
+          {isHost && room.settings.deckCount < room.recommendedDeckCount && (
+            <button
+              className="lobby-deck-hint"
+              type="button"
+              onClick={() => updateSettings('deckCount', room.recommendedDeckCount)}
+            >
+              Graj na {room.recommendedDeckCount} talie
+            </button>
+          )}
         </div>
       </section>
 

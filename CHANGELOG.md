@@ -1,5 +1,28 @@
 # Zmiany w Makao
 
+## Wersja 1.0.4 — build 5
+
+### Rozgrywka
+
+- „Makao” i „Złap Makao” działają także wtedy, gdy ktoś zagra w tej samej chwili.
+- Limit czasu tury działa: gra pokazuje odliczanie, a po terminie serwer dobiera
+  kartę, przyjmuje pauzę albo pasuje za gracza. Karę dobiera po jednej karcie.
+- Ekran końca partii z kolejnością graczy. Host zaczyna rewanż jednym przyciskiem.
+- Wyraźny okrzyk po zgłoszeniu Makao i po złapaniu gracza.
+
+### Interfejs
+
+- Polskie litery na klawiaturze ekranowej, która mieści się też na wąskim telefonie.
+- Polskie komunikaty błędów i opisy pauzy zamiast symbolu.
+- Podpowiedź liczby talii w lobby przy większej liczbie graczy.
+- Poprawiony układ natywnego lobby na Androidzie.
+
+### Serwer i bezpieczeństwo
+
+- Mniejszy plik stanu pokoi.
+- Połączenia bez szyfrowania tylko w sieci lokalnej; adresy publiczne używają HTTPS.
+- Polityka CSP w konfiguracji nginx i zaktualizowane narzędzia budowania.
+
 ## Wersja 1.0.3 — build 4
 
 ### Zasady

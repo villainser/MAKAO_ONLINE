@@ -264,6 +264,12 @@ public class NativeGamePlugin extends Plugin {
             return;
         }
 
+        if ("turn_status".equals(type) && isStickyHybridOverlayType("game_over")) {
+            JSObject payload = event.getJSObject("payload");
+            if (payload != null && !payload.optBoolean("gameOver", true)) clearStickyHybridOverlayEvent();
+            return;
+        }
+
         if ("request_choice_close".equals(type) && isStickyHybridOverlayType("request_choice_open")) {
             clearStickyHybridOverlayEvent();
             return;

@@ -43,6 +43,8 @@ public final class MakaoGameState {
     public int activeEffectPenaltyRemainingCount;
     public int stateVersion;
     public long serverNow;
+    public long turnDeadlineAt;
+    public boolean paused;
     public long receivedAt;
     public MakaoCard topCard;
     public int drawPileCount;
@@ -64,6 +66,8 @@ public final class MakaoGameState {
         state.roomId = optNullableString(json, "roomId");
         state.stateVersion = json.optInt("stateVersion", 0);
         state.serverNow = json.optLong("serverNow", 0L);
+        state.turnDeadlineAt = json.isNull("turnDeadlineAt") ? 0L : json.optLong("turnDeadlineAt", 0L);
+        state.paused = json.optBoolean("paused", false);
         state.receivedAt = System.currentTimeMillis();
         state.drawPileCount = json.optInt("drawPileCount", 0);
         state.discardPileCount = json.optInt("discardPileCount", 0);
@@ -264,6 +268,8 @@ public final class MakaoGameState {
         copy.activeEffectPenaltyRemainingCount = activeEffectPenaltyRemainingCount;
         copy.stateVersion = stateVersion;
         copy.serverNow = serverNow;
+        copy.turnDeadlineAt = turnDeadlineAt;
+        copy.paused = paused;
         copy.receivedAt = receivedAt;
         copy.topCard = topCard;
         copy.drawPileCount = drawPileCount;
@@ -323,6 +329,12 @@ public final class MakaoGameState {
         long localNow = System.currentTimeMillis();
         if (serverNow <= 0L || receivedAt <= 0L) return localNow;
         return serverNow + Math.max(0L, localNow - receivedAt);
+    }
+
+    /** Pozostały czas tury; 0 oznacza brak limitu, a po terminie zostaje 1 ms, żeby licznik nie zniknął. */
+    public long turnRemainingMs() {
+        if (turnDeadlineAt <= 0L) return 0L;
+        return Math.max(1L, turnDeadlineAt - estimatedServerNow());
     }
 
     public boolean canDeclareMyMakaoNow() {

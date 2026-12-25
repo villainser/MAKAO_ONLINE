@@ -1,6 +1,16 @@
 const ROOM_CODE_LENGTH = 6;
 
-export function normalizeServerAddress(value) {
+// Bez szyfrowania łączymy się tylko w sieci lokalnej; adres publiczny zawsze idzie przez HTTPS.
+function isLocalHost(hostname) {
+  if (/^\d+(\.\d+){3}$/.test(hostname)) {
+    return /^(127|10|192\.168|169\.254|172\.(1[6-9]|2\d|3[01]))\./.test(hostname);
+  }
+  return /^\[(::1\]|f[cde])/i.test(hostname)
+    || !/[.:]/.test(hostname)
+    || /\.(local|lan|home\.arpa)$/i.test(hostname);
+}
+
+export function normalizeServerAddress(value, pageOrigin = globalThis.location?.origin) {
   const trimmed = String(value || '').trim().replace(/\/+$/, '');
   if (!trimmed) return '';
   const hasProtocol = /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed);
@@ -9,7 +19,11 @@ export function normalizeServerAddress(value) {
   const candidate = hasProtocol ? trimmed : `${defaultProtocol}://${trimmed}`;
 
   try {
-    return new URL(candidate).origin;
+    const url = new URL(candidate);
+    if (url.protocol === 'http:' && url.origin !== pageOrigin && !isLocalHost(url.hostname)) {
+      url.protocol = 'https:';
+    }
+    return url.origin;
   } catch {
     return candidate;
   }
