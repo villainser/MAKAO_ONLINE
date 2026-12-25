@@ -1,3 +1,4 @@
+import { toWireMessage } from "./shared/errorMessages.js";
 import { Server } from "socket.io";
 import http from "node:http";
 import { resolve } from "node:path";
@@ -78,7 +79,7 @@ export function registerSocketHandlers(io, roomManager, options = {}) {
         invokeSafely(() => handler(data, respond), (err) => {
           respond({
             success: false,
-            error: err?.message || "Request failed.",
+            error: toWireMessage(err?.message || "Request failed."),
             ...(err?.code ? { code: err.code } : {})
           });
         });
@@ -93,7 +94,7 @@ export function registerSocketHandlers(io, roomManager, options = {}) {
           return;
         }
         invokeSafely(() => handler(data, respond), (err) => {
-          const error = err?.message || "Request failed.";
+          const error = toWireMessage(err?.message || "Request failed.");
           if (hasResponder) {
             respond({ success: false, error, ...(err?.code ? { code: err.code } : {}) });
           } else {
@@ -161,7 +162,7 @@ export function registerSocketHandlers(io, roomManager, options = {}) {
     onCommand(EVENTS.REMOVE_PLAYER, data => roomManager.handleRemovePlayer(socket.id, data));
     onCommand(EVENTS.TRANSFER_HOST, data => roomManager.handleTransferHost(socket.id, data));
     onCommand(EVENTS.RETURN_TO_LOBBY, () => roomManager.handleReturnToLobby(socket.id));
-    onCommand(EVENTS.START_GAME, () => roomManager.startGame(socket.id));
+    onCommand(EVENTS.START_GAME, data => roomManager.startGame(socket.id, { rematch: data?.rematch === true }));
     onCommand(
       EVENTS.GAME_ACTION,
       (data, respond) => roomManager.handleReliableGameAction(socket.id, data, respond)

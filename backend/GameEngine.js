@@ -21,7 +21,7 @@ import {
 } from "./shared/utils.js";
 
 const AUDIT_LOG_LIMIT = 300;
-const STATE_SNAPSHOT_LIMIT = 80;
+const STATE_SNAPSHOT_LIMIT = 30;
 const INITIAL_DEAL_MAX_ATTEMPTS = 64;
 
 export class GameEngine {
@@ -234,6 +234,9 @@ export class GameEngine {
     if (state.turnOrder.length === 0) return state;
 
     state.currentPlayerIndex = this.getNextPlayerIndex(state, steps);
+    // Nowa tura liczy czas od zera także wtedy, gdy kolejka od razu wraca do tego samego gracza.
+    state.turnStartedAt = null;
+    state.turnDeadlineAt = null;
 
     if (this.isRequestEffect(state.activeEffect)) {
       this.advanceRequestPastPausedTargets(state);

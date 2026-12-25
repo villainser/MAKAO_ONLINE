@@ -896,7 +896,7 @@ test("reliable pass cannot accept the rest of a draw penalty or create an unvers
   });
 
   assert.equal(ack.success, false);
-  assert.match(ack.error, /one at a time/i);
+  assert.match(ack.error, /dobiera się po jednej/i);
   assert.equal(ack.stateVersion, versionBefore);
   assert.equal(state.stateVersion, versionBefore);
   assert.deepEqual(state.moveHistory, historyBefore);
@@ -2629,7 +2629,7 @@ test("late reliable Makao catch rejects without changing authoritative state", a
   });
 
   assert.equal(ack.success, false);
-  assert.match(ack.error, /window has expired/i);
+  assert.match(ack.error, /za późno/i);
   assert.equal(state.stateVersion, versionBefore);
   assert.deepEqual(state.moveHistory, historyBefore);
   assert.deepEqual(state.makao, makaoBefore);
@@ -2674,7 +2674,7 @@ test("invalid reliable play rolls back lazy Makao expiry and every public state 
   });
 
   assert.equal(ack.success, false);
-  assert.match(ack.error, /invalid cards selected/i);
+  assert.match(ack.error, /nie masz już na ręce/i);
   assert.deepEqual({
     stateVersion: state.stateVersion,
     moveHistory: state.moveHistory,

@@ -1,3 +1,4 @@
+import { toWireMessage } from "./shared/errorMessages.js";
 import {
   ACE_JACK_REQUEST_MODES,
   BATTLE_COUNTER_MODES,
@@ -40,7 +41,7 @@ const DEFAULT_SETTINGS = {
 };
 
 const ROOM_AUDIT_LOG_LIMIT = 300;
-const COMPLETED_GAME_LOG_LIMIT = 20;
+const COMPLETED_GAME_LOG_LIMIT = 3;
 const PUBLIC_DISCARD_PILE_TAIL_COUNT = 2;
 const ACTION_RECEIPT_LIMIT = 200;
 const REJECTED_AUDIT_DETAILS_MAX_BYTES = 4096;
@@ -67,6 +68,10 @@ const RELIABLE_GAME_ACTIONS = new Set([
   EVENTS.PAUSE_GAME,
   EVENTS.RESUME_GAME
 ]);
+// Zgłoszenie i złapanie Makao mają własne okna czasowe w silniku, więc ruch innego gracza
+// wykonany w tej samej chwili nie może ich unieważnić.
+const VERSION_TOLERANT_ACTIONS = new Set([EVENTS.DECLARE_MAKAO, EVENTS.CATCH_MAKAO]);
+const TURN_TIMEOUT_GRACE_MS = 1000;
 const CONNECTION_ONLY_HISTORY_TYPES = new Set([
   "player_disconnected",
   "player_reconnected",
@@ -245,6 +250,9 @@ export class RoomManager {
             isOnline: false,
             isReady: false
           })),
+          completedGameLogs: (Array.isArray(persistedRoom.completedGameLogs) ? persistedRoom.completedGameLogs : [])
+            .slice(-COMPLETED_GAME_LOG_LIMIT)
+            .map(({ stateSnapshots: _stateSnapshots, ...log }) => log),
           actionReceipts: Array.isArray(persistedRoom.actionReceipts)
             ? persistedRoom.actionReceipts.slice(-ACTION_RECEIPT_LIMIT)
             : [],
@@ -913,7 +921,7 @@ export class RoomManager {
   }
 
   sendError(socketId, message) {
-    this.io.to(socketId).emit(EVENTS.ERROR, { message });
+    this.io.to(socketId).emit(EVENTS.ERROR, { message: toWireMessage(message) });
   }
 
   getRoomForSocket(socketId) {
@@ -1088,8 +1096,34 @@ export class RoomManager {
 
   checkExpiredTurnTimers(now = Date.now()) {
     for (const [roomId, room] of this.rooms.entries()) {
-      this.resolveExpiredTurnTimer(roomId, room, now);
+      if (this.resolveExpiredTurnTimer(roomId, room, now)) continue;
+      this.playExpiredTurnStep(roomId, room, now);
     }
+  }
+
+  // Po upływie limitu serwer gra za gracza ten sam ruch, który zostałby mu bez zagrania karty.
+  // Robi jeden krok na przebieg, więc karty kary nadal wpadają na rękę pojedynczo.
+  playExpiredTurnStep(roomId, room, now = Date.now()) {
+    const state = room?.gameState;
+    if (room?.status !== "playing" || !state || state.gameOver || state.paused) return false;
+    if (!(Number(state.settings?.turnTimeLimitSeconds) > 0)) return false;
+    if (!state.turnDeadlineAt || now < state.turnDeadlineAt + TURN_TIMEOUT_GRACE_MS) return false;
+
+    const playerId = GameEngine.getCurrentPlayerId(state);
+    if (state.turnTimerPlayerId !== playerId) return false;
+    const player = room.players.find(entry => entry.id === playerId);
+    if (!player?.socketId) return false;
+
+    const options = { skipTimerResolution: true, timedOut: true };
+    const effectType = state.activeEffect?.type;
+    if (effectType === EFFECT_TYPES.SKIP_TURN) {
+      this.handleAcceptSkip(player.socketId, {}, options);
+    } else if (effectType !== EFFECT_TYPES.DRAW_PENALTY && state.hasDrawnCardThisTurn) {
+      this.handlePassTurn(player.socketId, {}, options);
+    } else {
+      this.handleDrawCard(player.socketId, {}, options);
+    }
+    return true;
   }
 
   finalizeGameMutation(roomId, room, options = {}) {
@@ -1294,24 +1328,46 @@ export class RoomManager {
     }
   }
 
-  startGame(socketId) {
+  // Aplikacje przy stole ignorują stany o niższym numerze, więc rewanż liczy wersje dalej.
+  continueStateVersion(state, previousVersion) {
+    const offset = Number(previousVersion || 0);
+    if (offset <= 0) return state;
+    state.stateVersion = Number(state.stateVersion || 0) + offset;
+    for (const log of [state.moveHistory, state.auditLog, state.stateSnapshots]) {
+      for (const entry of log || []) {
+        if (Number.isFinite(entry.version)) entry.version += offset;
+      }
+    }
+    return state;
+  }
+
+  startGame(socketId, { rematch = false } = {}) {
     const roomId = this.playerRooms.get(socketId);
     if (!roomId) return;
     const room = this.rooms.get(roomId);
     const playerId = this.getPlayerId(socketId);
     
     if (room && room.hostId === playerId) {
-      if (room.status !== "lobby") {
-        this.sendError(socketId, "Partia już trwa. Nową rozpoczniesz z lobby po jej zakończeniu.");
+      const finishedState = rematch && room.status === "playing" && room.gameState?.gameOver
+        ? room.gameState
+        : null;
+      if (room.status !== "lobby" && !finishedState) {
+        this.sendError(socketId, "Partia już trwa. Nową rozpoczniesz po jej zakończeniu.");
         return;
       }
-      const allReady = room.players.every(p => p.isReady && p.isOnline && p.socketId);
+      if (finishedState && !room.players.every(p => p.isOnline && p.socketId)) {
+        this.sendError(socketId, "Nie wszyscy są przy stole. Poczekaj na nich albo wróć do lobby.");
+        return;
+      }
+      // Rewanż przy pełnym stole nie wymaga ponownego klikania „Gotowy”.
+      const allReady = Boolean(finishedState)
+        || room.players.every(p => p.isReady && p.isOnline && p.socketId);
       if (room.players.length < ROOM_LIMITS.MIN_PLAYERS) {
         this.io.to(socketId).emit(EVENTS.ERROR, { message: "Do startu potrzeba co najmniej 2 graczy." });
         return;
       }
       if (!allReady) {
-        this.io.to(socketId).emit(EVENTS.ERROR, { message: "Not all players are ready and online." });
+        this.io.to(socketId).emit(EVENTS.ERROR, { message: toWireMessage("Not all players are ready and online.") });
         return;
       }
       if (room.players.length > room.settings.maxPlayers) {
@@ -1319,6 +1375,7 @@ export class RoomManager {
         return;
       }
 
+      if (finishedState) this.reconcileFirstPlayerState(room);
       const firstPlayerId = this.resolveStartingPlayerId(room);
       const nextGameNumber = (room.gameNumber || 0) + 1;
       let gameState;
@@ -1331,10 +1388,16 @@ export class RoomManager {
         });
       } catch (err) {
         this.io.to(socketId).emit(EVENTS.ERROR, {
-          message: err.message,
+          message: toWireMessage(err.message),
           ...(err.code ? { code: err.code } : {})
         });
         return;
+      }
+      if (finishedState) {
+        this.recordCompletedGameStats(room);
+        this.archiveCurrentGameLogs(room, "rematch");
+        this.continueStateVersion(gameState, finishedState.stateVersion);
+        room.players.forEach(player => { player.isReady = true; });
       }
       room.status = "playing";
       room.gameNumber = nextGameNumber;
@@ -1390,7 +1453,7 @@ export class RoomManager {
         if (!options.suppressRejectedAudit) {
           this.recordRejectedGameAction(room, "play_cards", this.getPlayerId(socketId), err, payload);
         }
-        this.io.to(socketId).emit(EVENTS.ERROR, { message: err.message });
+        this.io.to(socketId).emit(EVENTS.ERROR, { message: toWireMessage(err.message) });
         if (options.rethrowErrors) throw err;
       }
     }
@@ -1418,6 +1481,7 @@ export class RoomManager {
           playerId,
           details: {
             ...(payload?.actionId ? { actionId: payload.actionId } : {}),
+            ...(options.timedOut ? { timedOut: true } : {}),
             drawnCount,
             canPlayDrawnCard: Boolean(newState.hasDrawnCardThisTurn && newState.drawnCardInstanceId),
             ...(acceptsPenalty ? {
@@ -1435,7 +1499,7 @@ export class RoomManager {
         if (!options.suppressRejectedAudit) {
           this.recordRejectedGameAction(room, "draw_card", this.getPlayerId(socketId), err);
         }
-        this.io.to(socketId).emit(EVENTS.ERROR, { message: err.message });
+        this.io.to(socketId).emit(EVENTS.ERROR, { message: toWireMessage(err.message) });
         if (options.rethrowErrors) throw err;
       }
     }
@@ -1468,6 +1532,7 @@ export class RoomManager {
           playerId,
           details: {
             ...(payload?.actionId ? { actionId: payload.actionId } : {}),
+            ...(options.timedOut ? { timedOut: true } : {}),
             amount: skipAmount
           }
         });
@@ -1477,7 +1542,7 @@ export class RoomManager {
         if (!options.suppressRejectedAudit) {
           this.recordRejectedGameAction(room, "accept_skip", this.getPlayerId(socketId), err);
         }
-        this.io.to(socketId).emit(EVENTS.ERROR, { message: err.message });
+        this.io.to(socketId).emit(EVENTS.ERROR, { message: toWireMessage(err.message) });
         if (options.rethrowErrors) throw err;
       }
     }
@@ -1507,7 +1572,7 @@ export class RoomManager {
         if (!options.suppressRejectedAudit) {
           this.recordRejectedGameAction(room, "declare_makao", this.getPlayerId(socketId), err, payload);
         }
-        this.io.to(socketId).emit(EVENTS.ERROR, { message: err.message });
+        this.io.to(socketId).emit(EVENTS.ERROR, { message: toWireMessage(err.message) });
         if (options.rethrowErrors) throw err;
       }
     }
@@ -1539,7 +1604,7 @@ export class RoomManager {
         if (!options.suppressRejectedAudit) {
           this.recordRejectedGameAction(room, "catch_makao", this.getPlayerId(socketId), err, payload);
         }
-        this.io.to(socketId).emit(EVENTS.ERROR, { message: err.message });
+        this.io.to(socketId).emit(EVENTS.ERROR, { message: toWireMessage(err.message) });
         if (options.rethrowErrors) throw err;
       }
     }
@@ -1560,6 +1625,7 @@ export class RoomManager {
           playerId,
           details: {
             ...(payload?.actionId ? { actionId: payload.actionId } : {}),
+            ...(options.timedOut ? { timedOut: true } : {}),
             ...this.resolvedRequestDetails(requestEffectBefore, newState.activeEffect)
           }
         });
@@ -1569,7 +1635,7 @@ export class RoomManager {
         if (!options.suppressRejectedAudit) {
           this.recordRejectedGameAction(room, "pass_turn", this.getPlayerId(socketId), err, payload);
         }
-        this.io.to(socketId).emit(EVENTS.ERROR, { message: err.message });
+        this.io.to(socketId).emit(EVENTS.ERROR, { message: toWireMessage(err.message) });
         if (options.rethrowErrors) throw err;
       }
     }
@@ -1586,7 +1652,7 @@ export class RoomManager {
       const playerId = this.getPlayerId(socketId);
       const state = room.gameState;
       if (state.paused) {
-        throw new Error("Gra jest już ⏸.");
+        throw new Error("Gra jest już wstrzymana.");
       }
 
       state.paused = true;
@@ -1611,7 +1677,7 @@ export class RoomManager {
         emitGame: options.emitGame !== false
       });
     } catch (err) {
-      this.io.to(socketId).emit(EVENTS.ERROR, { message: err.message });
+      this.io.to(socketId).emit(EVENTS.ERROR, { message: toWireMessage(err.message) });
       if (options.rethrowErrors) throw err;
     }
   }
@@ -1626,10 +1692,10 @@ export class RoomManager {
       const playerId = this.getPlayerId(socketId);
       const state = room.gameState;
       if (!state.paused) {
-        throw new Error("Gra nie jest ⏸.");
+        throw new Error("Gra nie jest wstrzymana.");
       }
       if (state.pauseReason !== "manual") {
-        throw new Error("To ⏸ zdejmie automatycznie powrót rozłączonego gracza.");
+        throw new Error("Gra ruszy sama, gdy wróci rozłączony gracz.");
       }
       const isHostOverride = state.pausedPlayerId !== playerId && room.hostId === playerId;
       if (state.pausedPlayerId !== playerId && !isHostOverride) {
@@ -1672,7 +1738,7 @@ export class RoomManager {
         emitGame: options.emitGame !== false
       });
     } catch (err) {
-      this.io.to(socketId).emit(EVENTS.ERROR, { message: err.message });
+      this.io.to(socketId).emit(EVENTS.ERROR, { message: toWireMessage(err.message) });
       if (options.rethrowErrors) throw err;
     }
   }
@@ -2338,7 +2404,6 @@ export class RoomManager {
       reason,
       moveHistory: [...(state.moveHistory || [])],
       auditLog: [...(state.auditLog || [])],
-      stateSnapshots: [...(state.stateSnapshots || [])],
       privateDealLog: state.privateDealLog || null
     };
     room.completedGameLogs.push(archived);
@@ -2349,8 +2414,7 @@ export class RoomManager {
         reason,
         gameNumber: archived.gameNumber,
         publicHistoryCount: archived.moveHistory.length,
-        auditLogCount: archived.auditLog.length,
-        snapshotCount: archived.stateSnapshots.length
+        auditLogCount: archived.auditLog.length
       }
     });
     return archived;
@@ -2600,6 +2664,7 @@ export class RoomManager {
       const expectedStateVersion = Number(envelope?.expectedStateVersion || 0);
       const currentStateVersion = Number(room.gameState.stateVersion || 0);
       if (
+        !VERSION_TOLERANT_ACTIONS.has(actionType) &&
         expectedStateVersion > 0 &&
         expectedStateVersion !== currentStateVersion &&
         !this.hasOnlyConnectionChangesSince(room.gameState, expectedStateVersion)
@@ -2712,7 +2777,7 @@ export class RoomManager {
         actionId: envelope?.actionId || null,
         actionType: envelope?.actionType || null,
         code: responseError.code || "ACTION_REJECTED",
-        error: responseError.message,
+        error: toWireMessage(responseError.message),
         stateVersion: room?.gameState?.stateVersion || null,
         retryable: responseError.code === "PERSISTENCE_FAILED"
       };
@@ -2896,7 +2961,7 @@ export class RoomManager {
     const message = room.gameState.pauseReason === "disconnect"
       ? "Gra jest ⏸ do powrotu rozłączonego gracza."
       : "Gra jest ⏸. Najpierw ją wznówcie.";
-    this.io.to(socketId).emit(EVENTS.ERROR, { message });
+    this.io.to(socketId).emit(EVENTS.ERROR, { message: toWireMessage(message) });
     return true;
   }
 
