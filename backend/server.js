@@ -6,6 +6,7 @@ import express from "express";
 import cors from "cors";
 import { RoomManager } from "./RoomManager.js";
 import { EVENTS } from "./shared/constants.js";
+import { createRequestLimiter, getClientAddress } from "./requestLimits.js";
 
 export function normalizeSocketPayload(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -38,10 +39,23 @@ function getSocketInvocation(rawData, rawCallback) {
 
 export function registerSocketHandlers(io, roomManager, options = {}) {
   const enableTestHooks = options.enableTestHooks === true;
+  const limiter = options.limiter || createRequestLimiter(options.limits);
   const enableLegacyGameActions = options.enableLegacyGameActions === true || enableTestHooks;
 
   io.on("connection", (socket) => {
+    const address = getClientAddress(socket);
+    if (!limiter.openConnection(address)) {
+      socket.disconnect?.(true);
+      return;
+    }
     console.log(`User connected: ${socket.id}`);
+    const allowEvent = limiter.createEventBucket();
+    const rateLimitResponse = () => ({
+      success: false,
+      error: "Zbyt wiele żądań. Odczekaj chwilę.",
+      code: "RATE_LIMITED",
+      retryable: true
+    });
 
     const invokeSafely = (handler, onError) => {
       try {
@@ -57,6 +71,10 @@ export function registerSocketHandlers(io, roomManager, options = {}) {
     const onRequest = (event, handler) => {
       socket.on(event, (rawData, rawCallback) => {
         const { data, respond } = getSocketInvocation(rawData, rawCallback);
+        if (!allowEvent() || !limiter.allowRoomRequest(address, event)) {
+          respond(rateLimitResponse());
+          return;
+        }
         invokeSafely(() => handler(data, respond), (err) => {
           respond({
             success: false,
@@ -70,6 +88,10 @@ export function registerSocketHandlers(io, roomManager, options = {}) {
     const onCommand = (event, handler) => {
       socket.on(event, (rawData, rawCallback) => {
         const { data, respond, hasResponder } = getSocketInvocation(rawData, rawCallback);
+        if (!allowEvent()) {
+          respond(rateLimitResponse());
+          return;
+        }
         invokeSafely(() => handler(data, respond), (err) => {
           const error = err?.message || "Request failed.";
           if (hasResponder) {
@@ -169,6 +191,7 @@ export function registerSocketHandlers(io, roomManager, options = {}) {
     }
 
     socket.on("disconnect", () => {
+      limiter.closeConnection(address);
       try {
         console.log(`User disconnected: ${socket.id}`);
         roomManager.handleDisconnect(socket.id);
@@ -185,6 +208,7 @@ app.use(cors());
 
 export const server = http.createServer(app);
 export const io = new Server(server, {
+  maxHttpBufferSize: 64 * 1024,
   cors: {
     origin: "*",
     methods: ["GET", "POST"]

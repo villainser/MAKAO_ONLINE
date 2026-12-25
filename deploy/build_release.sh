@@ -11,6 +11,7 @@ mkdir -p "$RELEASE_DIR/backend" "$RELEASE_DIR/frontend" "$RELEASE_DIR/deploy"
 cp -a "$PROJECT_DIR/backend/GameEngine.js" \
   "$PROJECT_DIR/backend/RoomManager.js" \
   "$PROJECT_DIR/backend/server.js" \
+  "$PROJECT_DIR/backend/requestLimits.js" \
   "$PROJECT_DIR/backend/package.json" \
   "$PROJECT_DIR/backend/package-lock.json" \
   "$RELEASE_DIR/backend/"

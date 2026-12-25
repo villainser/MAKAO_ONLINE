@@ -15,7 +15,7 @@ import {
 } from "./shared/constants.js";
 import { GameEngine } from "./GameEngine.js";
 import { Buffer } from "node:buffer";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { dirname } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, open, rename } from "node:fs/promises";
@@ -51,6 +51,12 @@ const REJECTED_AUDIT_CARD_ID_LIMIT = 24;
 const REJECTED_AUDIT_JOKER_LIMIT = 6;
 const DEFAULT_OFFLINE_ROOM_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_OFFLINE_ROOMS_PER_SWEEP = 50;
+const DEFAULT_MAX_ROOMS = 500;
+const REMOVED_PLAYER_COOLDOWN_MS = 10 * 60 * 1000;
+const PLAYER_NAME_MAX_LENGTH = 40;
+const PLAYER_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
+const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const ROOM_CODE_LENGTH = 6;
 const RELIABLE_GAME_ACTIONS = new Set([
   EVENTS.PLAY_CARDS,
   EVENTS.DRAW_CARD,
@@ -84,6 +90,9 @@ export class RoomManager {
     this.maxOfflineRoomsPerSweep = Number.isFinite(options.maxOfflineRoomsPerSweep)
       ? Math.max(1, Math.trunc(options.maxOfflineRoomsPerSweep))
       : DEFAULT_MAX_OFFLINE_ROOMS_PER_SWEEP;
+    this.maxRooms = Number.isFinite(options.maxRooms)
+      ? Math.max(1, Math.trunc(options.maxRooms))
+      : DEFAULT_MAX_ROOMS;
     this.persistenceRequestedRevision = 0;
     this.persistenceSettledRevision = 0;
     this.persistencePersistedRevision = 0;
@@ -96,15 +105,77 @@ export class RoomManager {
     if (options.enableTurnTimerMonitor !== false) {
       this.turnTimerMonitor = setInterval(() => {
         const now = Date.now();
-        this.checkExpiredTurnTimers(now);
-        this.cleanupExpiredOfflineRooms(now);
+        try {
+          this.checkExpiredTurnTimers(now);
+          this.cleanupExpiredOfflineRooms(now);
+        } catch (err) {
+          console.error("Room maintenance failed:", err);
+        }
       }, options.turnTimerMonitorMs || 1000);
       this.turnTimerMonitor.unref?.();
     }
   }
 
   generateRoomCode() {
-    return Math.random().toString(36).substring(2, 8).toUpperCase();
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const code = Array.from(
+        { length: ROOM_CODE_LENGTH },
+        () => ROOM_CODE_ALPHABET[randomInt(ROOM_CODE_ALPHABET.length)]
+      ).join("");
+      if (!this.rooms.has(code)) return code;
+    }
+    throw new Error("Nie udało się przydzielić kodu pokoju. Spróbuj ponownie.");
+  }
+
+  normalizePlayerName(value, fallback = "Gracz") {
+    if (typeof value !== "string") return fallback;
+    const normalized = Array.from(
+      value
+        .slice(0, PLAYER_NAME_MAX_LENGTH * 8)
+        .replace(/[\p{Cc}\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/gu, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+    ).slice(0, PLAYER_NAME_MAX_LENGTH).join("").trim();
+    return normalized || fallback;
+  }
+
+  resolvePlayerId(clientId, socketId) {
+    if (clientId === undefined || clientId === null || clientId === "") return socketId;
+    if (typeof clientId !== "string" || !PLAYER_ID_PATTERN.test(clientId) || clientId in Object.prototype) {
+      const error = new Error("Nieprawidłowy identyfikator gracza.");
+      error.code = "INVALID_CLIENT_ID";
+      throw error;
+    }
+    return clientId;
+  }
+
+  // Jedno połączenie gra przy jednym stole. Wejście do innego pokoju zwalnia poprzedni,
+  // żeby nie zostawiać miejsc oznaczonych jako online bez gracza.
+  detachSocketFromPreviousRoom(socketId, nextRoomId = null, nextPlayerId = null) {
+    const previousRoomId = this.playerRooms.get(socketId);
+    if (!previousRoomId) return;
+    const previousPlayerId = this.getPlayerId(socketId);
+    if (previousRoomId === nextRoomId && previousPlayerId === nextPlayerId) return;
+
+    const room = this.rooms.get(previousRoomId);
+    const state = room?.gameState;
+    if (
+      previousRoomId === nextRoomId ||
+      (room?.status === "playing" && state && !state.gameOver && state.turnOrder.includes(previousPlayerId))
+    ) {
+      const error = new Error("Najpierw opuść obecny stół.");
+      error.code = "ALREADY_IN_ROOM";
+      throw error;
+    }
+    this.leaveRoom(socketId);
+  }
+
+  assertNotRecentlyRemoved(room, playerId, now = Date.now()) {
+    const removedAt = (room.removedPlayers || []).find(entry => entry.playerId === playerId)?.at;
+    if (!Number.isFinite(removedAt) || now - removedAt >= REMOVED_PLAYER_COOLDOWN_MS) return;
+    const error = new Error("Host usunął Cię z tego stołu. Spróbuj ponownie za kilka minut.");
+    error.code = "REMOVED_FROM_ROOM";
+    throw error;
   }
 
   normalizeRoomName(value, fallback = "Pokój Makao") {
@@ -582,8 +653,15 @@ export class RoomManager {
   }
 
   createRoom(hostSocketId, playerName, clientId, options = {}) {
+    const playerId = this.resolvePlayerId(clientId, hostSocketId);
+    playerName = this.normalizePlayerName(playerName);
+    this.detachSocketFromPreviousRoom(hostSocketId);
+    if (this.rooms.size >= this.maxRooms) {
+      const error = new Error("Serwer ma teraz komplet stołów. Spróbuj ponownie później.");
+      error.code = "ROOM_LIMIT_REACHED";
+      throw error;
+    }
     const roomId = this.generateRoomCode();
-    const playerId = clientId || hostSocketId;
     const initialSettings = {
       ...DEFAULT_SETTINGS,
       ...this.sanitizeSettings(options.settings || {})
@@ -600,7 +678,7 @@ export class RoomManager {
     }
     const room = {
       id: roomId,
-      name: this.normalizeRoomName(options.roomName, `${playerName || "Gracz"} - Makao`),
+      name: this.normalizeRoomName(options.roomName, `${playerName} - Makao`),
       hostId: playerId,
       players: [hostPlayer],
       settings: initialSettings,
@@ -640,17 +718,20 @@ export class RoomManager {
     const normalizedRoomId = String(roomId || "").trim().toUpperCase();
     const room = this.rooms.get(normalizedRoomId);
     if (!room) throw new Error("Room not found");
-    const playerId = clientId || socketId;
+    const playerId = this.resolvePlayerId(clientId, socketId);
+    playerName = this.normalizePlayerName(playerName);
 
     const existingPlayer = room.players.find(p => p.id === playerId);
     if (existingPlayer) {
       return this.reconnectPlayer(roomId, socketId, playerId, options);
     }
 
+    this.assertNotRecentlyRemoved(room, playerId);
     if (room.status !== "lobby") throw new Error("Game already in progress");
     if (room.players.length >= room.settings.maxPlayers) {
       throw new Error("Pokój jest pełny.");
     }
+    this.detachSocketFromPreviousRoom(socketId, room.id, playerId);
 
     const newPlayer = { id: playerId, socketId, name: playerName, isReady: false, isOnline: true };
     if (options.supportsResumeToken === true) {
@@ -664,7 +745,7 @@ export class RoomManager {
       details: { playerName, playerCount: room.players.length }
     });
     
-    this.broadcastRoomUpdate(roomId);
+    this.broadcastRoomUpdate(room.id);
     return room;
   }
 
@@ -679,6 +760,7 @@ export class RoomManager {
 
     options = options && typeof options === "object" && !Array.isArray(options) ? options : {};
     this.assertResumeToken(player, options.resumeToken);
+    this.detachSocketFromPreviousRoom(socketId, room.id, clientId);
 
     if (player.socketId && player.socketId !== socketId) {
       this.releasePlayerSocket(room.id, player);
@@ -1121,7 +1203,18 @@ export class RoomManager {
       }
 
       const targetPlayer = this.getRoomPlayer(room, targetPlayerId);
+      if (targetPlayer.socketId) {
+        this.io.to(targetPlayer.socketId).emit(EVENTS.NOTIFICATION, {
+          code: "REMOVED_FROM_ROOM",
+          roomId,
+          message: "Host usunął Cię z tego stołu."
+        });
+      }
       this.releasePlayerSocket(roomId, targetPlayer);
+      room.removedPlayers = [
+        ...(room.removedPlayers || []).filter(entry => entry.playerId !== targetPlayerId),
+        { playerId: targetPlayerId, at: Date.now() }
+      ].slice(-32);
       const previousPlayerIds = room.players.map(p => p.id);
       room.players = room.players.filter(p => p.id !== targetPlayerId);
       this.reconcileFirstPlayerState(room, { previousPlayerIds });
@@ -1208,6 +1301,10 @@ export class RoomManager {
     const playerId = this.getPlayerId(socketId);
     
     if (room && room.hostId === playerId) {
+      if (room.status !== "lobby") {
+        this.sendError(socketId, "Partia już trwa. Nową rozpoczniesz z lobby po jej zakończeniu.");
+        return;
+      }
       const allReady = room.players.every(p => p.isReady && p.isOnline && p.socketId);
       if (room.players.length < ROOM_LIMITS.MIN_PLAYERS) {
         this.io.to(socketId).emit(EVENTS.ERROR, { message: "Do startu potrzeba co najmniej 2 graczy." });
@@ -1311,11 +1408,12 @@ export class RoomManager {
         const acceptsPenalty = room.gameState.activeEffect?.type === EFFECT_TYPES.DRAW_PENALTY;
         const penaltyAmount = acceptsPenalty ? room.gameState.activeEffect.amount : null;
         const penaltyDrawnBefore = acceptsPenalty ? GameEngine.getPenaltyDrawnCount(room.gameState) : 0;
+        const handSizeBefore = room.gameState.hands?.[playerId]?.length || 0;
         const requestEffectBefore = this.snapshotRequestEffect(room.gameState.activeEffect);
         const newState = GameEngine.processDrawCard(room.gameState, playerId);
         const penaltyStillActive = acceptsPenalty && newState.activeEffect?.type === EFFECT_TYPES.DRAW_PENALTY;
-        const penaltyDrawnAfter = penaltyStillActive ? GameEngine.getPenaltyDrawnCount(newState) : penaltyAmount;
-        const drawnCount = acceptsPenalty ? Math.max(0, penaltyDrawnAfter - penaltyDrawnBefore) : 1;
+        const drawnCount = Math.max(0, (newState.hands?.[playerId]?.length || 0) - handSizeBefore);
+        const penaltyDrawnAfter = penaltyDrawnBefore + drawnCount;
         GameEngine.recordHistory(newState, "draw_card", {
           playerId,
           details: {
@@ -1325,7 +1423,7 @@ export class RoomManager {
             ...(acceptsPenalty ? {
               activePenaltyAmount: penaltyAmount,
               penaltyDrawnCount: penaltyDrawnAfter,
-              penaltyRemainingCount: Math.max(0, penaltyAmount - penaltyDrawnAfter),
+              penaltyRemainingCount: penaltyStillActive ? Math.max(0, penaltyAmount - penaltyDrawnAfter) : 0,
               acceptedPenalty: !penaltyStillActive
             } : {}),
             ...this.resolvedRequestDetails(requestEffectBefore, newState.activeEffect)
@@ -2803,10 +2901,7 @@ export class RoomManager {
   }
 
   eventForPlayer(event, playerId) {
-    if (
-      (event.type === "auto_draw_playable" || event.type === "auto_draw_pass") &&
-      event.playerId !== playerId
-    ) {
+    if (event.drawnCard && event.playerId !== playerId) {
       const { drawnCard, ...publicEvent } = event;
       return publicEvent;
     }
@@ -2912,6 +3007,7 @@ export class RoomManager {
         handCounts[pid] = cards.length;
       }
       const players = this.publicPlayers(room);
+      const currentPlayerId = GameEngine.getCurrentPlayerId(room.gameState);
       const serverNow = Date.now();
       const moveHistory = (publicGameState.moveHistory || []).map(entry => {
         const { actionId: _actionId, ...details } = entry.details || {};
@@ -2921,6 +3017,8 @@ export class RoomManager {
       room.players.filter(p => p.socketId).forEach(p => {
         const playerState = {
           ...publicGameState,
+          // Identyfikator karty zawiera jej wartość i kolor, więc zna go tylko dobierający.
+          drawnCardInstanceId: currentPlayerId === p.id ? (publicGameState.drawnCardInstanceId || null) : null,
           moveHistory,
           myPlayerId: p.id,
           serverNow,
