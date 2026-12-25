@@ -98,3 +98,10 @@ test('zaproszenie na inny serwer wymaga zgody, a na bieżący nie', () => {
 test('link aplikacji bez adresu serwera nie wskazuje fikcyjnego hosta', () => {
   assert.equal(parseInviteText('makao://join?room=ABC234').serverUrl, '');
 });
+
+test('adres strony bez kodu nie jest zaproszeniem', () => {
+  assert.equal(parseInviteText('https://makao.midzio.eu/'), null);
+  assert.equal(parseInviteText('makao.midzio.eu'), null);
+  assert.equal(parseInviteText('Zagrajmy: ABC234, https://makao.midzio.eu')?.roomId, 'ABC234');
+  assert.equal(parseInviteText('https://makao.midzio.eu/?room=ABC234')?.roomId, 'ABC234');
+});

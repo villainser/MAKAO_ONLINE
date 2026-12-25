@@ -16,6 +16,8 @@
 - Polskie komunikaty błędów i opisy pauzy zamiast symbolu.
 - Podpowiedź liczby talii w lobby przy większej liczbie graczy.
 - Poprawiony układ natywnego lobby na Androidzie.
+- Strona główna nie pokazuje już zaproszenia odczytanego z nazwy domeny
+  (poprawka strony www, po zbudowaniu APK 1.0.4).
 
 ### Serwer i bezpieczeństwo
 

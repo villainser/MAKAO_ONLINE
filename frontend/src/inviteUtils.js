@@ -109,7 +109,9 @@ export function parseInviteText(value) {
     'room',
     'room id'
   ]));
-  const fallbackRoomMatch = raw.toUpperCase().match(/\b[A-Z0-9]{6}\b/);
+  // Kod szukamy poza adresami: „midzio” z nazwy domeny też ma sześć znaków.
+  const textWithoutUrls = raw.replace(/https?:\/\/\S+/gi, ' ').replace(/\S+\.\S+/g, ' ');
+  const fallbackRoomMatch = textWithoutUrls.toUpperCase().match(/\b[A-Z0-9]{6}\b/);
   const fallbackRoomId = cleanRoomId(fallbackRoomMatch?.[0]);
   const roomId = urlInvite?.roomId || labeledRoomId || fallbackRoomId;
 
