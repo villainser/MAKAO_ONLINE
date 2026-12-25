@@ -21,7 +21,7 @@ Interfejs gry jest w języku polskim.
 
 Przeglądarka wyświetla stół w React. Aplikacja Android łączy menu i nakładki
 React/Capacitor z natywnym stołem LibGDX. Wersja Androida zapisana w
-[`version.properties`](frontend/android/version.properties) to **1.0.2, build 3**.
+[`version.properties`](frontend/android/version.properties) to **1.0.3, build 4**.
 
 ## Uruchomienie lokalne
 
@@ -79,7 +79,7 @@ Podaj adres backendu osiągalny z telefonu. Poniższy adres jest przykładem:
 ```
 
 Skrypt buduje stronę, synchronizuje Capacitor i tworzy APK debug. Druga komenda
-wypisuje ścieżkę do pliku `Makao-v1.0.2-build3-debug.apk`.
+wypisuje ścieżkę do pliku `Makao-v1.0.3-build4-debug.apk`.
 Budowanie nie instaluje aplikacji na urządzeniu.
 
 Testy Androida można uruchomić po synchronizacji:

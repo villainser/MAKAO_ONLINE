@@ -1,5 +1,30 @@
 # Zmiany w Makao
 
+## Wersja 1.0.3 — build 4
+
+### Zasady
+
+- Żądanie asa i waleta obiega cały stół i przechodzi dalej także po zagraniu
+  waleta bez żądania. Wcześniej taki ruch mógł zawiesić partię.
+- Kara kończy się, gdy nie ma już kart do dobrania.
+
+### Serwer i bezpieczeństwo
+
+- Tylko dobierający gracz dostaje informację, jaką kartę dobrał.
+- Limity połączeń, żądań, pokojów i długości nicku; jedno połączenie zajmuje
+  miejsce przy jednym stole, a porzucone pokoje wygasają.
+- Host nie może rozdać kart ponownie w trakcie partii. Usunięty gracz dostaje
+  komunikat i przez 10 minut nie wróci do stołu z tą samą sesją.
+- Zaktualizowane zależności.
+
+### Interfejs
+
+- Zaproszenie na inny serwer wymaga potwierdzenia.
+- Liczba kart rywala i przycisk „Złap Makao” są widoczne także poziomo.
+- Czytelna lista graczy w pionowym lobby, przewijane ustawienia stołu
+  i wyśrodkowane komunikaty.
+- Lobby działa także pod adresem lokalnym.
+
 ## Wersja 1.0.2 — build 3
 
 ### Rozgrywka i sesje
