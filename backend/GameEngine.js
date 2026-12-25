@@ -1525,6 +1525,12 @@ export class GameEngine {
       }
     }
 
+    // Żądanie obiega cały stół. Karta funkcyjna, która je spełnia i go nie kasuje
+    // ani nie zastępuje (np. walet bez żądania), przekazuje je kolejnemu graczowi.
+    if (this.isRequestEffect(state.activeEffect) && state.activeEffect.targetPlayerId === playerId) {
+      this.advanceRequestAfterAnswer(state, playerId);
+    }
+
     this.advanceTurn(state);
     
     // Sprawdzenie wygranej Makao
@@ -1610,6 +1616,9 @@ export class GameEngine {
       if (card) {
         drawnCount += 1;
         this.setPenaltyDrawnCount(state, drawnCount);
+      } else {
+        // Wszystkie karty są w rękach graczy: reszty kary nie da się dobrać.
+        return this.finishDrawPenalty(state, playerId, amount, drawnCount);
       }
 
       if (drawnCount === 1 && card && isCardLegal(card, state)) {
