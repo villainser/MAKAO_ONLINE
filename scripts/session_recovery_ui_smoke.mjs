@@ -165,6 +165,7 @@ try {
     localStorage.setItem('makaoClientId', clientId);
     localStorage.setItem('makaoServerUrl', savedServerUrl);
   }, { roomId, clientId: hostId, savedServerUrl: serverUrl });
+  context.setDefaultTimeout(8000);
   const page = await context.newPage();
   const errors = [];
   const requestFailures = [];
@@ -180,11 +181,11 @@ try {
 
   const before = JSON.parse(await page.evaluate(() => window.render_game_to_text()));
   await page.getByRole('button', { name: 'Menu gry' }).click();
-  await page.getByRole('button', { name: 'Odśwież stan sesji' }).waitFor();
+  await page.getByRole('button', { name: 'Wróć do stołu' }).waitFor();
   await page.waitForTimeout(350);
   await page.screenshot({ path: path.join(outputDir, 'refresh-menu.png'), fullPage: true });
-  await page.getByRole('button', { name: 'Odśwież stan sesji' }).click();
-  await page.getByText('Pobrano aktualny stan sesji z serwera.').waitFor();
+  await page.getByRole('button', { name: 'Wróć do stołu' }).click();
+  await page.getByText('Stół jest aktualny.').waitFor();
   const after = JSON.parse(await page.evaluate(() => window.render_game_to_text()));
   assert.equal(after.roomId, before.roomId);
   assert.deepEqual(after.hand.map(card => card.id), before.hand.map(card => card.id));

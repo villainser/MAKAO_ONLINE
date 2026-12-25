@@ -71,6 +71,7 @@ sed \
   "$RELEASE_DIR/deploy/nginx-makao.conf" > "$NGINX_CONF"
 
 if [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ] && [ -f "/etc/letsencrypt/live/$DOMAIN/privkey.pem" ]; then
+  sed -i 's|# @https-redirect@|return 301 https://$host$request_uri;|' "$NGINX_CONF"
   cat >> "$NGINX_CONF" <<NGINX
 
 server {
@@ -80,6 +81,15 @@ server {
 
     root /var/www/makao;
     index index.html;
+
+    gzip on;
+    gzip_vary on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Strict-Transport-Security "max-age=15552000" always;
 
     ssl_certificate /etc/letsencrypt/live/$DOMAIN/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/$DOMAIN/privkey.pem;
