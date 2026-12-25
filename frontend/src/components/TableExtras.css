@@ -194,3 +194,40 @@
     animation: none;
   }
 }
+
+/* Koniec partii nad natywnym stołem: na środku, z klasyfikacją. */
+body .native-table-overlay-game-over-backdrop {
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+}
+
+body .native-table-overlay-game-over {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+
+body .native-table-overlay-game-over .game-over-standings {
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+}
+
+body .native-table-overlay-game-over-copy strong {
+  font-size: 1.3rem;
+}
+
+body .native-table-overlay-game-over-actions {
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+}
+
+body .native-table-overlay-game-over-actions button {
+  min-height: 46px;
+  font-size: 0.9rem;
+}
+
+body .native-table-overlay-game-over-actions .native-table-overlay-menu-button {
+  border-color: rgba(96, 165, 250, 0.6);
+  background: linear-gradient(180deg, #2f7fe8, #1d4ed8);
+}

@@ -12,6 +12,8 @@ public final class MakaoGameState {
     public final List<MakaoCard> myHand = new ArrayList<>();
     public final List<MakaoPlayer> players = new ArrayList<>();
     public final Map<String, Integer> handCounts = new LinkedHashMap<>();
+    /** Identyfikatory graczy w kolejności zejścia z kart. */
+    public final List<String> finishedPlayerIds = new ArrayList<>();
     public final Map<String, Boolean> makaoByPlayer = new LinkedHashMap<>();
     public final Map<String, Boolean> missingMakaoByPlayer = new LinkedHashMap<>();
     public final Map<String, Long> makaoCatchAtByPlayer = new LinkedHashMap<>();
@@ -173,6 +175,14 @@ public final class MakaoGameState {
             state.currentPlayerId = optNullableString(json, "currentPlayerId");
         }
         state.currentPlayerName = state.resolvePlayerName(state.currentPlayerId);
+        JSONArray finishedJson = json.optJSONArray("finishedPlayers");
+        if (finishedJson != null) {
+            for (int i = 0; i < finishedJson.length(); i++) {
+                JSONObject finished = finishedJson.optJSONObject(i);
+                String playerId = finished == null ? "" : finished.optString("playerId", "");
+                if (!playerId.isEmpty()) state.finishedPlayerIds.add(playerId);
+            }
+        }
         JSONArray turnEventsJson = json.optJSONArray("turnEvents");
         if (turnEventsJson != null) {
             for (int i = 0; i < turnEventsJson.length(); i++) {
@@ -281,6 +291,7 @@ public final class MakaoGameState {
         copy.myHand.addAll(myHand);
         copy.players.addAll(players);
         copy.handCounts.putAll(handCounts);
+        copy.finishedPlayerIds.addAll(finishedPlayerIds);
         copy.makaoByPlayer.putAll(makaoByPlayer);
         copy.missingMakaoByPlayer.putAll(missingMakaoByPlayer);
         copy.makaoCatchAtByPlayer.putAll(makaoCatchAtByPlayer);

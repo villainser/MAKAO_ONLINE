@@ -41,6 +41,22 @@ export function MakaoCallout({ callout, playerName }) {
   );
 }
 
+export function Standings({ entries, myPlayerId }) {
+  const showWins = entries.some(entry => entry.wins > 0);
+  return (
+    <ol className="game-over-standings">
+      {entries.map(entry => (
+        <li key={entry.id} className={entry.id === myPlayerId ? 'game-over-me' : ''}>
+          <span className="game-over-place">{entry.place}</span>
+          <strong>{entry.name}</strong>
+          {entry.cardsLeft > 0 && <span>kart: {entry.cardsLeft}</span>}
+          {showWins && <span className="game-over-wins">wygrane: {entry.wins}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function GameOverPanel({ title, isWinner, room, gameState, players, myPlayerId, isHost, onRematch, onLobby, onLeave }) {
   const standings = getStandings({
     players,
@@ -49,21 +65,11 @@ export function GameOverPanel({ title, isWinner, room, gameState, players, myPla
     wins: room.stats?.wins
   });
   const absent = players.filter(player => !player.isOnline);
-  const showWins = standings.some(entry => entry.wins > 0);
 
   return createPortal(
     <section className="game-over-panel" role="dialog" aria-labelledby="game-over-title">
       <h2 id="game-over-title" className={isWinner ? 'game-over-title-win' : ''}>{title}</h2>
-      <ol className="game-over-standings">
-        {standings.map(entry => (
-          <li key={entry.id} className={entry.id === myPlayerId ? 'game-over-me' : ''}>
-            <span className="game-over-place">{entry.place}</span>
-            <strong>{entry.name}</strong>
-            {entry.cardsLeft > 0 && <span>kart: {entry.cardsLeft}</span>}
-            {showWins && <span className="game-over-wins">wygrane: {entry.wins}</span>}
-          </li>
-        ))}
-      </ol>
+      <Standings entries={standings} myPlayerId={myPlayerId} />
       <div className="game-over-buttons">
         {isHost && (
           <button className="btn btn-primary" type="button" onClick={onRematch} disabled={absent.length > 0}>

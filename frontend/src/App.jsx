@@ -1,4 +1,5 @@
-import { TurnCountdown } from './components/TableExtras.jsx';
+import { MakaoCallout, Standings, TurnCountdown } from './components/TableExtras.jsx';
+import { getStandings } from './tableRules.js';
 import { toPlayerMessage } from './shared/errorMessages.js';
 import { normalizeServerAddress } from './inviteUtils.js';
 import { migrateSavedServer } from './serverMigration.js';
@@ -150,6 +151,7 @@ function NativeTableOverlay({
   const [overlayToasts, setOverlayToasts] = useState([]);
   const [choicePopup, setChoicePopup] = useState(null);
   const [overlayGameOver, setOverlayGameOver] = useState(null);
+  const [makaoCallout, setMakaoCallout] = useState(null);
   const [overlayTurnStatus, setOverlayTurnStatus] = useState(null);
   const [refreshingSession, setRefreshingSession] = useState(false);
   const menuButtonRef = useRef(null);
@@ -182,6 +184,12 @@ function NativeTableOverlay({
       }
     : overlayGameOver;
   const overlayGameOverOpen = Boolean(gameOverPayload);
+  const overlayPlayers = gameOverPayload?.players || [];
+  const overlayStandings = getStandings({
+    players: overlayPlayers,
+    finishedPlayers: overlayPlayers.filter(player => player.place > 0).map(player => ({ playerId: player.id, place: player.place })),
+    handCounts: Object.fromEntries(overlayPlayers.map(player => [player.id, player.cardsLeft]))
+  });
   const didWin = Boolean(gameOverPayload?.didWin);
   const winnerName = gameOverPayload?.winnerName || stateWinnerName;
   const canReturnLobby = gameOverPayload?.canReturnLobby ?? isHost;
@@ -347,6 +355,18 @@ function NativeTableOverlay({
       pushOverlayToast(event.payload || {});
       return;
     }
+    if (event?.type === 'makao_callout') {
+      const payload = event.payload || {};
+      const key = Date.now();
+      setMakaoCallout({
+        key,
+        type: payload.caught ? 'makao_caught' : 'makao_declared',
+        amount: Number(payload.amount) || 0,
+        playerName: payload.playerName || 'Gracz'
+      });
+      window.setTimeout(() => setMakaoCallout(prev => (prev?.key === key ? null : prev)), 1800);
+      return;
+    }
     if (event?.type === 'confirm_leave') {
       setMenuOpen(false);
       setChoicePopup(null);
@@ -428,7 +448,8 @@ function NativeTableOverlay({
         didWin: Boolean(payload.didWin),
         canReturnLobby: Boolean(payload.canReturnLobby),
         endReason: payload.endReason || '',
-        leftPlayerName: payload.leftPlayerName || ''
+        leftPlayerName: payload.leftPlayerName || '',
+        players: Array.isArray(payload.players) ? payload.players : []
       });
     }
   }, [pushOverlayToast]);
@@ -749,12 +770,15 @@ function NativeTableOverlay({
               <span>
                 {endedBecausePlayerLeft
                   ? 'Partia została zakończona. Możesz poczekać w pokoju albo wyjść.'
-                  : (gameState?.winnerId
+                  : (gameOverPayload?.winnerId
                     ? (didWin ? `Zwycięzca: ${winnerName}` : `Wygrał: ${winnerName}`)
                     : 'Partia zakończona.')}
               </span>
               {!canReturnLobby && <small>Rewanż zaczyna host.</small>}
             </div>
+            {overlayStandings.length > 0 && !endedBecausePlayerLeft && (
+              <Standings entries={overlayStandings} myPlayerId={socketId} />
+            )}
             <div className="native-table-overlay-game-over-actions">
               {canReturnLobby && !endedBecausePlayerLeft && (
                 <button type="button" className="native-table-overlay-menu-button" onClick={rematchFromOverlay}>
@@ -777,6 +801,8 @@ function NativeTableOverlay({
           </div>
         </section>
       )}
+
+      <MakaoCallout key={makaoCallout?.key} callout={makaoCallout} playerName={makaoCallout?.playerName} />
 
       {nativeLaunchError && (
         <section ref={errorPanelRef} className="native-table-overlay-error" role="alert">

@@ -1342,6 +1342,7 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
 
     private void startMoveHistoryFlights(MakaoGameState state, MakaoMoveEvent event) {
         emitConfirmedLocalMoveFeedback(state, event);
+        emitHybridMakaoCallout(state, event);
         boolean revealTable = startOpponentPlayFlights(state, event);
         revealTable = startOpponentDrawFlights(state, event) || revealTable;
         if (revealTable) {
@@ -4116,7 +4117,7 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
         labelFont.setColor(0.72f, 0.78f, 0.82f, 0.9f);
         labelFont.draw(batch, "Pokój", panel.x + 18f, panel.y + panel.height - 8f);
         messageFont.setColor(1f, 0.98f, 0.88f, 1f);
-        messageFont.draw(batch, compactText(roomName, 20), panel.x + 18f, panel.y + panel.height - 29f);
+        drawCenteredFitted(messageFont, compactText(roomName, 20), panel.x + panel.width / 2f, panel.y + panel.height - 29f, panel.width - 36f, 0.5f);
         labelFont.setColor(0.80f, 0.84f, 0.80f, 0.82f);
         labelFont.draw(batch, "Kod: " + (nativeRoomState == null || nativeRoomState.id == null ? "------" : nativeRoomState.id), panel.x + 18f, panel.y + 22f);
     }
@@ -4126,8 +4127,8 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
         String countLabel = lobbyHasEnoughPlayers()
             ? lobbyReadyCount() + "/" + nativeRoomState.players.size() + " gotowych"
             : "Czekam na gracza";
-        String settingsSummary = nativeRoomState.deckCount + " talia"
-            + (nativeRoomState.deckCount == 1 ? "" : "e")
+        String settingsSummary = nativeRoomState.deckCount
+            + (nativeRoomState.deckCount == 1 ? " talia" : " talie")
             + " · " + (nativeRoomState.useJokers ? "jokery" : "bez jokerów")
             + " · " + (nativeRoomState.allowMultipleCards ? "wiele kart" : "jedna karta")
             + " · " + battleCounterLabel(nativeRoomState.battleCounterMode);
@@ -9252,6 +9253,36 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
         }
     }
 
+    private void emitHybridMakaoCallout(MakaoGameState state, MakaoMoveEvent event) {
+        if (!isWebLaunchedNativeTable() || hybridOverlayEventCallback == null || state == null || event == null) return;
+        boolean caught = "catch_makao".equals(event.type);
+        if (!caught && !"declare_makao".equals(event.type)) return;
+        String playerId = caught && event.details != null ? event.details.targetPlayerId : event.playerId;
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("caught", caught);
+            payload.put("playerName", cleanDisplayName(state.resolvePlayerName(playerId)));
+            payload.put("amount", caught && event.details != null ? event.details.amount : 0);
+            emitHybridOverlayEvent("makao_callout", payload);
+        } catch (JSONException ignored) {
+            // Okrzyk jest ozdobą; stan stołu pozostaje źródłem prawdy.
+        }
+    }
+
+    private JSONArray buildStandingsPayload(MakaoGameState state) throws JSONException {
+        JSONArray players = new JSONArray();
+        for (MakaoPlayer player : state.players) {
+            if (player == null || player.id == null) continue;
+            JSONObject entry = new JSONObject();
+            entry.put("id", player.id);
+            entry.put("name", cleanDisplayName(player.name));
+            entry.put("cardsLeft", state.handCounts.getOrDefault(player.id, 0));
+            entry.put("place", state.finishedPlayerIds.indexOf(player.id) + 1);
+            players.put(entry);
+        }
+        return players;
+    }
+
     private void emitHybridGameOverIfNeeded(MakaoGameState state) {
         if (!isWebLaunchedNativeTable() || hybridOverlayEventCallback == null || state == null) return;
         if (!state.gameOver) {
@@ -9275,6 +9306,7 @@ public class MakaoGdxGame extends ApplicationAdapter implements InputProcessor {
             payload.put("canReturnLobby", canRequestRematch());
             payload.put("endReason", state.endReason == null ? "" : state.endReason);
             payload.put("leftPlayerName", state.lastLeftPlayerName == null ? "" : state.lastLeftPlayerName);
+            payload.put("players", buildStandingsPayload(state));
             emitHybridOverlayEvent("game_over", payload);
         } catch (JSONException ignored) {
             // Game-over overlay is best-effort; the table state remains authoritative.
